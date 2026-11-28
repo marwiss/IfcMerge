@@ -7,7 +7,8 @@
 # The merges are every corpus case under several options and with the sides swapped, and `count` random cases made
 # here with a seeded generator: a corpus file as base, edited on each side (changed attributes, deletions, additions
 # with colliding ids, members added to and removed from lists of references, new owner histories, type changes, header
-# changes, some edits made on both sides), and written with different line breaks, order, whitespace and comments.
+# changes with characters on both sides of U+FFFF, some edits made on both sides), and written with different line
+# breaks, order, whitespace and comments.
 # Some cases have sparse ids, and some are damaged so that they do not read. --keep leaves the files for inspection.
 import argparse
 import json
@@ -131,7 +132,8 @@ def make_edits(rng, model, hot, count, next_id, tag):
                          else ('arity', pick(ids), rng.random() < 0.5))
         else:
             edits.append(('header', rng.randrange(5), rng.randrange(8),
-                          rng.choice(["'2026-11-%02dT10:00:00'" % rng.randint(1, 28), "'x'", "('a','b')", '$'])))
+                          rng.choice(["'2026-11-%02dT10:00:00'" % rng.randint(1, 28), "'x'", "('a','b')", '$',
+                                      "'2026-11-05T10:00:00 ～'", "'2026-11-05T10:00:00 \U0001F550'"])))
     return edits
 
 
