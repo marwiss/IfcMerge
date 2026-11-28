@@ -571,16 +571,13 @@ const IFCMERGE = {
   '13-whitespace-only': 'ifcmerge reads the reformatted records of theirs as deleted and fails. Whitespace, comments and line breaks are not changes (rules 2.4).',
   '20-identical-additions': 'ifcmerge renumbers ours\' identical copy and writes the property set twice, with the same GlobalIds. An addition made identically on both sides is written once (rules 4.2).',
   '21-type-change-one-side': 'ifcmerge fails on every class change, also one that only one side made (class_changed). A class change on one side is taken when the record keeps its GlobalId, as here (rules 5.1).',
-  '23-header-text-order': 'ifcmerge writes base\'s header and drops both sides\' time stamps, as in case 11. The header merges attribute by attribute, and of two changed time stamps the greater is taken (rules 8).'
+  '23-header-text-order': 'ifcmerge writes base\'s header and drops both sides\' time stamps, as in case 11. The header merges attribute by attribute, and of two changed time stamps the greater is taken (rules 8).',
+  '28-complex-record': 'ifcmerge merges and writes the complex record as #80=(), so the curve is lost without a conflict. A complex record is one value, and two different changes to it are a conflict on the entity (rules 2.5, 5.2).'
 };
 // Cases without a reference result from ifcmerge, and why.
 const NO_REFERENCE = {
   '22-id-floor': 'ifcmerge has no id floor, so it cannot be run on this case as it is meant.',
-  '24-type-change-new-globalid': 'No reference result yet.',
-  '25-type-change-no-globalid': 'No reference result yet.',
-  '26-leading-zeros': 'No reference result yet.',
-  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.',
-  '28-complex-record': 'No reference result yet.'
+  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.'
 };
 
 fs.mkdirSync(OUT, { recursive: true });
