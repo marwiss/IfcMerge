@@ -292,28 +292,16 @@ def _parse(data: bytes, is_text: bool) -> Model:
     state = 0
     data_sections = 0
     line_at = lambda pos: data.count(b'\n', 0, pos) + 1
-    done = i  # everything before this was read completely
+    data_at = 0  # where the DATA section's statements begin
     while state != 5:
-        while i < n:
-            c = data[i]
-            if c <= 32:
-                i += 1
-                continue
-            if c == SLASH and i + 1 < n and data[i + 1] == STAR:
-                e = data.find(b'*/', i + 2)
-                if e < 0:
-                    i = n + 1
-                    break
-                i = e + 2
-                continue
-            break
+        i = _skip_gap(data, i, n)
+        if i < 0:  # a comment that never ends, starting at -i - 1
+            raise ParseError('Unexpected end of input inside a statement, string or comment', line_at(-i - 1))
         if i >= n:
-            if i > n or done < n and data[done:n].translate(None, WHITESPACE):
-                raise ParseError('Unexpected end of input inside a statement, string or comment', line_at(done))
             break
         e, dirty = scan_statement(data, i, n)
         if e < 0:
-            raise ParseError('Unexpected end of input inside a statement, string or comment', line_at(done))
+            raise ParseError('Unexpected end of input inside a statement, string or comment', line_at(i))
         if state == 4 and data[i] == HASH:
             _entity(data, i, e, dirty, stmts, ids, line_at)
         else:
@@ -340,6 +328,7 @@ def _parse(data: bytes, is_text: bool) -> Model:
                         raise ParseError('Only one DATA section is supported', line_at(i))
                     data_params = st[4:]
                     state = 4
+                    data_at = e + 1
                     fast = _fast_data(data, e + 1, eol)
                     if fast is not None:
                         stmts, ids, e = fast[0], fast[1], fast[2] - 1
@@ -352,18 +341,42 @@ def _parse(data: bytes, is_text: bool) -> Model:
                     raise ParseError('Expected an entity instance or ENDSEC;', line_at(i))
                 state = 3
         i = e + 1
-        done = i
     if state != 5:
         raise ParseError('Missing END-ISO-10303-21;', data.count(b'\n') + 1)
     if data_params is None:
         raise ParseError('Missing DATA section', data.count(b'\n') + 1)
     model = Model(header, data_params, eol, stmts, ids, is_text)
 
-    def line_of(i):
-        pos = data.find(stmts[i])
-        return line_at(pos if pos >= 0 else 0)
+    def line_of(index):
+        # The line of entity `index`, found by reading the DATA section again; only needed to report a duplicate id.
+        pos, count = data_at, 0
+        while True:
+            pos = _skip_gap(data, pos, n)
+            if data[pos] == HASH:
+                if count == index:
+                    return line_at(pos)
+                count += 1
+            pos = scan_statement(data, pos, n)[0] + 1
 
     return finish_store(model, line_of)
+
+
+def _skip_gap(data: bytes, i: int, n: int) -> int:
+    """The index of the first byte at or after i that is neither whitespace nor inside a comment (n when there is
+    none), or -k - 1 when a comment that starts at k never ends."""
+    while i < n:
+        c = data[i]
+        if c <= 32:
+            i += 1
+            continue
+        if c == SLASH and i + 1 < n and data[i + 1] == STAR:
+            e = data.find(b'*/', i + 2)
+            if e < 0:
+                return -i - 1
+            i = e + 2
+            continue
+        break
+    return i
 
 
 def _entity(data, s, e, dirty, stmts, ids, line_at):
