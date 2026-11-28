@@ -513,6 +513,56 @@ add({
   }
 });
 
+add({
+  name: '26-leading-zeros',
+  description: 'Theirs writes the instance name of wall 1 with leading zeros (#039=) and renames the wall; ours renames wall 2. An instance name with leading zeros names the same id, and the output writes it without them.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    setAttr(ours, 49, 2, "'Wall 2b'");
+    setAttr(theirs, 39, 2, "'Wall 1b'");
+    setAttr(exp, 49, 2, "'Wall 2b'");
+    setAttr(exp, 39, 2, "'Wall 1b'");
+    return { ours, theirs, expected: exp, theirsText: text(theirs).replace('\n#39=', '\n#039=') };
+  }
+});
+
+add({
+  name: '27-renumber-theirs',
+  description: 'The two walls of case 01, merged with the option renumber: "theirs": ours keeps its ids (#77-#86), and theirs\' wall is renumbered from #90-#99 to #87-#96, above the largest id of base and ours.',
+  options: { renumber: 'theirs' },
+  renumbered: pairs(90, 99, 87),
+  build(base) {
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    wall(ours.e, 77, 20, 'Wall 4', 0, 9000);
+    setAttr(ours, 60, 4, '(#39,#49,#59,#86)');
+    wall(theirs.e, 90, 21, 'Wall 5', 4000, 0);
+    setAttr(theirs, 60, 4, '(#39,#49,#59,#99)');
+    wall(exp.e, 77, 20, 'Wall 4', 0, 9000);
+    wall(exp.e, 87, 21, 'Wall 5', 4000, 0);
+    setAttr(exp, 60, 4, '(#39,#49,#59,#86,#96)');
+    return { ours, theirs, expected: exp };
+  }
+});
+
+/** Base with a rational B-spline curve as a complex record #80 through the points #77-#79. */
+function splineBase(weights, knots) {
+  const m = baseModel();
+  m.e.set(77, 'IFCCARTESIANPOINT((0.,0.))');
+  m.e.set(78, 'IFCCARTESIANPOINT((500.,500.))');
+  m.e.set(79, 'IFCCARTESIANPOINT((1000.,0.))');
+  m.e.set(80, `(IFCBOUNDEDCURVE()IFCBSPLINECURVE(2,(#77,#78,#79),.UNSPECIFIED.,.F.,.F.)IFCBSPLINECURVEWITHKNOTS((3,3),(${knots}),.UNSPECIFIED.)IFCCURVE()IFCGEOMETRICREPRESENTATIONITEM()IFCRATIONALBSPLINECURVEWITHKNOTS((${weights}))IFCREPRESENTATIONITEM())`);
+  return m;
+}
+
+add({
+  name: '28-complex-record',
+  description: 'Base has a rational B-spline curve as a complex record (#80). Ours changes its weights, theirs its knots. A complex record is one value and is never merged attribute by attribute, so this is a conflict on the entity.',
+  build() {
+    const base = splineBase('1.,0.5,1.', '0.,1.'), ours = splineBase('1.,0.7,1.', '0.,1.'), theirs = splineBase('1.,0.5,1.', '0.,2.');
+    return { base, ours, theirs, conflicts: [conflict('entity', 80, null, null, base.e.get(80), ours.e.get(80), theirs.e.get(80))] };
+  }
+});
+
 // What ifcmerge does with each case, as its reference results show (corpus/README.md), and why we differ where we do.
 const IFCMERGE = {
   '09-renumber-references': 'ifcmerge also rewrites #77 inside a string (\'Next to #77\' becomes \'Next to #86\'). Strings are data and are never rewritten (rules 4.3).',
@@ -527,7 +577,10 @@ const IFCMERGE = {
 const NO_REFERENCE = {
   '22-id-floor': 'ifcmerge has no id floor, so it cannot be run on this case as it is meant.',
   '24-type-change-new-globalid': 'No reference result yet.',
-  '25-type-change-no-globalid': 'No reference result yet.'
+  '25-type-change-no-globalid': 'No reference result yet.',
+  '26-leading-zeros': 'No reference result yet.',
+  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.',
+  '28-complex-record': 'No reference result yet.'
 };
 
 fs.mkdirSync(OUT, { recursive: true });

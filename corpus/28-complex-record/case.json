@@ -1,0 +1,24 @@
+{
+  "name": "28-complex-record",
+  "description": "Base has a rational B-spline curve as a complex record (#80). Ours changes its weights, theirs its knots. A complex record is one value and is never merged attribute by attribute, so this is a conflict on the entity.",
+  "expected": "conflict",
+  "conflicts": [
+    {
+      "kind": "entity",
+      "section": "data",
+      "id": 80,
+      "entity": null,
+      "attribute": null,
+      "ref": null,
+      "base": "(IFCBOUNDEDCURVE()IFCBSPLINECURVE(2,(#77,#78,#79),.UNSPECIFIED.,.F.,.F.)IFCBSPLINECURVEWITHKNOTS((3,3),(0.,1.),.UNSPECIFIED.)IFCCURVE()IFCGEOMETRICREPRESENTATIONITEM()IFCRATIONALBSPLINECURVEWITHKNOTS((1.,0.5,1.))IFCREPRESENTATIONITEM())",
+      "ours": "(IFCBOUNDEDCURVE()IFCBSPLINECURVE(2,(#77,#78,#79),.UNSPECIFIED.,.F.,.F.)IFCBSPLINECURVEWITHKNOTS((3,3),(0.,1.),.UNSPECIFIED.)IFCCURVE()IFCGEOMETRICREPRESENTATIONITEM()IFCRATIONALBSPLINECURVEWITHKNOTS((1.,0.7,1.))IFCREPRESENTATIONITEM())",
+      "theirs": "(IFCBOUNDEDCURVE()IFCBSPLINECURVE(2,(#77,#78,#79),.UNSPECIFIED.,.F.,.F.)IFCBSPLINECURVEWITHKNOTS((3,3),(0.,2.),.UNSPECIFIED.)IFCCURVE()IFCGEOMETRICREPRESENTATIONITEM()IFCRATIONALBSPLINECURVEWITHKNOTS((1.,0.5,1.))IFCREPRESENTATIONITEM())",
+      "deletedBy": null
+    }
+  ],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "No reference result yet."
+  }
+}

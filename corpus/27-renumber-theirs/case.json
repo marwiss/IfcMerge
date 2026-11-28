@@ -1,0 +1,55 @@
+{
+  "name": "27-renumber-theirs",
+  "description": "The two walls of case 01, merged with the option renumber: \"theirs\": ours keeps its ids (#77-#86), and theirs' wall is renumbered from #90-#99 to #87-#96, above the largest id of base and ours.",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [
+    [
+      90,
+      87
+    ],
+    [
+      91,
+      88
+    ],
+    [
+      92,
+      89
+    ],
+    [
+      93,
+      90
+    ],
+    [
+      94,
+      91
+    ],
+    [
+      95,
+      92
+    ],
+    [
+      96,
+      93
+    ],
+    [
+      97,
+      94
+    ],
+    [
+      98,
+      95
+    ],
+    [
+      99,
+      96
+    ]
+  ],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "ifcmerge is run in its default priority, which renumbers ours; this case needs the other one."
+  },
+  "options": {
+    "renumber": "theirs"
+  }
+}

@@ -179,8 +179,9 @@ def run_case(folder: Path):
     s = M.merge(base, theirs, ours, **opts)
     check('swapped: same conflicts', conflict_set(s['conflicts'], True) == conflict_set(r['conflicts'], False),
           dumps(s['conflicts']))
-    s2 = M.merge(base, theirs, ours, **{**opts, 'renumber': 'theirs'})
-    check('swapped with renumber "theirs": same text', s2['text'] == r['text'], first_diff(s2['text'], r['text']))
+    flipped = 'ours' if opts.get('renumber') == 'theirs' else 'theirs'
+    s2 = M.merge(base, theirs, ours, **{**opts, 'renumber': flipped})
+    check(f'swapped with renumber "{flipped}": same text', s2['text'] == r['text'], first_diff(s2['text'], r['text']))
 
     # Reading in chunks gives the same model as reading at once.
     for size in (1, 13, 4096):

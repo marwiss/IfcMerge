@@ -23,7 +23,7 @@ of the 22 cases it has been run on, 15 agree with it and 7 differ on purpose, ea
 | `docs/rules.md` | the merge rules, complete enough to implement from; section 12 has the decisions taken from ifcmerge's reference results, section 13 the interfaces |
 | `src/ifcmerge.js` | the JavaScript version: a classic script (no modules, no DOM) for browsers, Web Workers and Node's `vm`; one global `IfcMerge` with `parse`, `createParser`, `merge` and `serialize` |
 | `python/` | the Python version: the package `ifcmerge_py` (Python 3.10 or later, standard library only) with `parse`, `create_parser`, `merge` and `serialize`, and a command line |
-| `corpus/` | 25 cases with `base.ifc`, `ours.ifc`, `theirs.ifc`, `case.json`, `expected.ifc` and ifcmerge's reference result; see `corpus/README.md` |
+| `corpus/` | 28 cases with `base.ifc`, `ours.ifc`, `theirs.ifc`, `case.json`, `expected.ifc` and ifcmerge's reference result; see `corpus/README.md` |
 | `test/` | the test runners, the cross-check of the two versions, the corpus generator and the timing scripts |
 
 ## JavaScript

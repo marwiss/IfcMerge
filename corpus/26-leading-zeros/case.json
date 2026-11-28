@@ -1,0 +1,11 @@
+{
+  "name": "26-leading-zeros",
+  "description": "Theirs writes the instance name of wall 1 with leading zeros (#039=) and renames the wall; ours renames wall 2. An instance name with leading zeros names the same id, and the output writes it without them.",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "No reference result yet."
+  }
+}

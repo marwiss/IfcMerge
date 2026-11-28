@@ -135,8 +135,9 @@ function runCase(dir) {
   const s = M.merge(base, theirs, ours, info.options);
   check('swapped: same conflicts', json(conflictSet(s.conflicts, true)) === json(conflictSet(r.conflicts, false)),
     json(s.conflicts));
-  const s2 = M.merge(base, theirs, ours, Object.assign({}, info.options, { renumber: 'theirs' }));
-  check('swapped with renumber "theirs": same text', s2.text === r.text, firstDiff(s2.text, r.text));
+  const flipped = info.options && info.options.renumber === 'theirs' ? 'ours' : 'theirs';
+  const s2 = M.merge(base, theirs, ours, Object.assign({}, info.options, { renumber: flipped }));
+  check('swapped with renumber "' + flipped + '": same text', s2.text === r.text, firstDiff(s2.text, r.text));
 
   // Reading in chunks gives the same model as reading at once.
   for (const size of [1, 13, 4096]) {
