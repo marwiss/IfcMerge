@@ -1,0 +1,17 @@
+1
+{
+  "conflicts": [
+    {
+      "base_class": "IFCCARTESIANPOINT",
+      "entity_id": 33,
+      "local_file": "ours.ifc",
+      "message": "Entity class changed in local",
+      "modified_class": "IFCDIRECTION",
+      "original_local_id": 33,
+      "original_remote_id": 33,
+      "type": "class_changed"
+    }
+  ],
+  "message": "Merge failed due to conflicts",
+  "status": "failed"
+}
