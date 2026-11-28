@@ -496,12 +496,12 @@ const IFCMERGE = {
   '11-header-change': 'ifcmerge writes base\'s header and drops both sides\' header changes, so a changed view definition or schema on one side would be lost silently. The header merges attribute by attribute (rules 8).',
   '13-whitespace-only': 'ifcmerge reads the reformatted records of theirs as deleted and fails. Whitespace, comments and line breaks are not changes (rules 2.4).',
   '20-identical-additions': 'ifcmerge renumbers ours\' identical copy and writes the property set twice, with the same GlobalIds. An addition made identically on both sides is written once (rules 4.2).',
-  '21-type-change-one-side': 'ifcmerge fails on every class change, also one that only one side made (class_changed). A change that only one side made is taken, whatever it changes (rules 5.1).'
+  '21-type-change-one-side': 'ifcmerge fails on every class change, also one that only one side made (class_changed). A change that only one side made is taken, whatever it changes (rules 5.1).',
+  '23-header-text-order': 'ifcmerge writes base\'s header and drops both sides\' time stamps, as in case 11. The header merges attribute by attribute, and of two changed time stamps the greater is taken (rules 8).'
 };
 // Cases without a reference result from ifcmerge, and why.
 const NO_REFERENCE = {
-  '22-id-floor': 'ifcmerge has no id floor, so it cannot be run on this case as it is meant.',
-  '23-header-text-order': 'No reference result yet.'
+  '22-id-floor': 'ifcmerge has no id floor, so it cannot be run on this case as it is meant.'
 };
 
 fs.mkdirSync(OUT, { recursive: true });

@@ -5,7 +5,7 @@
   "conflicts": [],
   "renumbered": [],
   "ifcmerge": {
-    "agrees": null,
-    "reason": "No reference result yet."
+    "agrees": false,
+    "reason": "ifcmerge writes base's header and drops both sides' time stamps, as in case 11. The header merges attribute by attribute, and of two changed time stamps the greater is taken (rules 8)."
   }
 }
