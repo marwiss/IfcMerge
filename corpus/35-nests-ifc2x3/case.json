@@ -1,0 +1,11 @@
+{
+  "name": "35-nests-ifc2x3",
+  "description": "Base, in IFC2X3, nests wall 2 under wall 1 (#77). Ours nests wall 3 there too, theirs the space. In IFC2X3 IfcRelNests.RelatedObjects is a SET, so the members merge as a set. (Only the header says IFC2X3; the records are those of the other cases.)",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "No reference result yet."
+  }
+}

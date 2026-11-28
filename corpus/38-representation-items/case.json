@@ -1,0 +1,29 @@
+{
+  "name": "38-representation-items",
+  "description": "Both sides add a solid to the body representation of wall 1 (#37), each at #77; ours is renumbered to #78. Items is a SET in the schema, but of geometry, which stays a value: two sides that each change a shape conflict instead of getting both shapes. The report shows each file's own ids, so both sides read #77.",
+  "expected": "conflict",
+  "conflicts": [
+    {
+      "kind": "attribute",
+      "section": "data",
+      "id": 37,
+      "entity": "IFCSHAPEREPRESENTATION",
+      "attribute": 3,
+      "ref": null,
+      "base": "(#36)",
+      "ours": "(#36,#77)",
+      "theirs": "(#36,#77)",
+      "deletedBy": null
+    }
+  ],
+  "renumbered": [
+    [
+      77,
+      78
+    ]
+  ],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "No reference result yet."
+  }
+}

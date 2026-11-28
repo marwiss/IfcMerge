@@ -1,0 +1,16 @@
+{
+  "name": "37-complex-quantity",
+  "description": "Base has a physical complex quantity (#78) of one length (#77). Each side adds a length to it, both at #79; ours is renumbered to #80. HasQuantities is a membership set in the schema, so the quantities merge as a set.",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [
+    [
+      79,
+      80
+    ]
+  ],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "No reference result yet."
+  }
+}

@@ -651,6 +651,66 @@ add({
   }
 });
 
+/** Base with a nesting relationship #77 of wall 1 and wall 2, in the given schema. */
+function nestBase(schema) {
+  const m = baseModel();
+  m.header[2] = `FILE_SCHEMA(('${schema}'))`;
+  m.e.set(77, `IFCRELNESTS('${guid(45)}',#5,$,$,#39,(#49))`);
+  return m;
+}
+const nested = (schema, list) => { const m = nestBase(schema); setAttr(m, 77, 5, list); return m; };
+
+add({
+  name: '35-nests-ifc2x3',
+  description: 'Base, in IFC2X3, nests wall 2 under wall 1 (#77). Ours nests wall 3 there too, theirs the space. In IFC2X3 IfcRelNests.RelatedObjects is a SET, so the members merge as a set. (Only the header says IFC2X3; the records are those of the other cases.)',
+  build() {
+    return { base: nestBase('IFC2X3'), ours: nested('IFC2X3', '(#49,#59)'), theirs: nested('IFC2X3', '(#49,#62)'),
+      expected: nested('IFC2X3', '(#49,#59,#62)') };
+  }
+});
+
+add({
+  name: '36-nests-ifc4',
+  description: 'The changes of case 35 in IFC4, where IfcRelNests.RelatedObjects is a LIST: its order means something, so the two changes conflict.',
+  build() {
+    return { base: nestBase('IFC4'), ours: nested('IFC4', '(#49,#59)'), theirs: nested('IFC4', '(#49,#62)'),
+      conflicts: [conflict('attribute', 77, 'IFCRELNESTS', 5, '(#49)', '(#49,#59)', '(#49,#62)')] };
+  }
+});
+
+add({
+  name: '37-complex-quantity',
+  description: 'Base has a physical complex quantity (#78) of one length (#77). Each side adds a length to it, both at #79; ours is renumbered to #80. HasQuantities is a membership set in the schema, so the quantities merge as a set.',
+  renumbered: pairs(79, 79, 80),
+  build(base) {
+    base.e.set(77, "IFCQUANTITYLENGTH('Width',$,$,200.,$)");
+    base.e.set(78, "IFCPHYSICALCOMPLEXQUANTITY('Layer',$,(#77),'layer',$,$)");
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    ours.e.set(79, "IFCQUANTITYLENGTH('Depth',$,$,50.,$)");
+    setAttr(ours, 78, 2, '(#77,#79)');
+    theirs.e.set(79, "IFCQUANTITYLENGTH('Height',$,$,3000.,$)");
+    setAttr(theirs, 78, 2, '(#77,#79)');
+    exp.e.set(79, theirs.e.get(79));
+    exp.e.set(80, ours.e.get(79));
+    setAttr(exp, 78, 2, '(#77,#79,#80)');
+    return { base, ours, theirs, expected: exp };
+  }
+});
+
+add({
+  name: '38-representation-items',
+  description: 'Both sides add a solid to the body representation of wall 1 (#37), each at #77; ours is renumbered to #78. Items is a SET in the schema, but of geometry, which stays a value: two sides that each change a shape conflict instead of getting both shapes. The report shows each file\'s own ids, so both sides read #77.',
+  renumbered: pairs(77, 77, 78),
+  build(base) {
+    const ours = clone(base), theirs = clone(base);
+    ours.e.set(77, 'IFCEXTRUDEDAREASOLID(#35,#14,#12,500.)');
+    setAttr(ours, 37, 3, '(#36,#77)');
+    theirs.e.set(77, 'IFCEXTRUDEDAREASOLID(#35,#14,#12,800.)');
+    setAttr(theirs, 37, 3, '(#36,#77)');
+    return { ours, theirs, conflicts: [conflict('attribute', 37, 'IFCSHAPEREPRESENTATION', 3, '(#36)', '(#36,#77)', '(#36,#77)')] };
+  }
+});
+
 // What ifcmerge does with each case, as its reference results show (corpus/README.md), and why we differ where we do.
 const IFCMERGE = {
   '09-renumber-references': 'ifcmerge also rewrites #77 inside a string (\'Next to #77\' becomes \'Next to #86\'). Strings are data and are never rewritten (rules 4.3).',
@@ -671,7 +731,11 @@ const IFCMERGE = {
 // Cases without a reference result from ifcmerge, and why.
 const NO_REFERENCE = {
   '22-id-floor': 'ifcmerge has no id floor, so it cannot be run on this case as it is meant.',
-  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.'
+  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.',
+  '35-nests-ifc2x3': 'No reference result yet.',
+  '36-nests-ifc4': 'No reference result yet.',
+  '37-complex-quantity': 'No reference result yet.',
+  '38-representation-items': 'No reference result yet.'
 };
 
 fs.mkdirSync(OUT, { recursive: true });

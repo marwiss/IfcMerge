@@ -1,0 +1,24 @@
+{
+  "name": "36-nests-ifc4",
+  "description": "The changes of case 35 in IFC4, where IfcRelNests.RelatedObjects is a LIST: its order means something, so the two changes conflict.",
+  "expected": "conflict",
+  "conflicts": [
+    {
+      "kind": "attribute",
+      "section": "data",
+      "id": 77,
+      "entity": "IFCRELNESTS",
+      "attribute": 5,
+      "ref": null,
+      "base": "(#49)",
+      "ours": "(#49,#59)",
+      "theirs": "(#49,#62)",
+      "deletedBy": null
+    }
+  ],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "No reference result yet."
+  }
+}
