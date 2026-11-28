@@ -794,7 +794,7 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
         for id_ in moving:
             map_[id_] = nxt
             nxt += 1
-        top_id = nxt - 1
+        top_id = max(top_id, nxt - 1)
 
     def moved(id_):
         return map_ is not None and id_ in map_

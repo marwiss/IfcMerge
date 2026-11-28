@@ -797,7 +797,7 @@
       const ids = Float64Array.from(addedR.filter((j) => collision || indexOf(SK, SR.ids[j]) < 0), (j) => SR.ids[j]).sort();
       let next = Math.max(SB.maxId, SK.maxId, idFloor) + 1;
       for (const id of ids) map.set(id, next++);
-      topId = next - 1;
+      topId = Math.max(topId, next - 1);
     }
     const moved = (id) => map !== null && map.has(id);
 
