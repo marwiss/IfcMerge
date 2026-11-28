@@ -80,6 +80,11 @@ TYPES = ['IFCWALL', 'IFCPROPERTYSINGLEVALUE', 'IFCPROPERTYSET', 'IFCRELDEFINESBY
          'IFCRELNESTS', 'IFCCARTESIANPOINT', 'IFCWALLTYPE', 'IfcMixedCase', 'IFCELEMENTQUANTITY',
          'IFCPRESENTATIONLAYERASSIGNMENT']
 GAPS = [' ', '  ', '\t', '/* c */', ' /* a ; b */ ', "/* it's */", None]  # None: a line break and two spaces
+# Complex records whose classes are the same, differ in letter case only, or differ (rules 5.1).
+COMPLEX = ['(IFCA(1.)IFCB($))', '(ifca(1.)IfcB($))', '(IFCA(2.)IFCB(#1))', '(IFCA(1.)IFCC($))', "(IFCA('x(y)')IFCB())"]
+B64 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$'
+# Type names that upper-case differently outside ASCII: only ASCII letters change case (rules 5.4).
+ODD_CASE = [str.lower, str.title, lambda s: 'ı' + s[1:].lower(), lambda s: s[:-1] + 'ß']
 
 
 def random_value(rng, ids) -> str:
@@ -128,8 +133,11 @@ def make_edits(rng, model, hot, count, next_id, tag):
             edits.append(('set', pick(rooted), 1, '#%d' % id_))
             added.append(id_)
         elif k < 0.93 and ids:
-            edits.append(('type', pick(ids), rng.choice(TYPES)) if rng.random() < 0.5
-                         else ('arity', pick(ids), rng.random() < 0.5))
+            r = rng.random()
+            edits.append(('type', pick(ids), rng.choice(TYPES)) if r < 0.4
+                         else ('arity', pick(ids), rng.random() < 0.5) if r < 0.75
+                         else ('whole', pick(ids), rng.choice(COMPLEX)) if r < 0.9
+                         else ('set', pick(ids), 0, "'%s'" % ''.join(rng.choice(B64) for _ in range(22))))
         else:
             edits.append(('header', rng.randrange(5), rng.randrange(8),
                           rng.choice(["'2026-11-%02dT10:00:00'" % rng.randint(1, 28), "'x'", "('a','b')", '$',
@@ -159,6 +167,9 @@ def apply_edit(model, e) -> None:
         return
     if kind == 'delete':
         del ents[e[1]]
+        return
+    if kind == 'whole':
+        ents[e[1]] = e[2]
         return
     s = split_attrs(rec)
     if s is None:
@@ -242,6 +253,13 @@ def random_case(rng, bases):
     if rng.random() < 0.12:  # sparse ids: the lookup by search instead of the dense table
         f = lambda i: i * 100003 + 7
         model['entities'] = {f(i): map_refs(r, f) for i, r in model['entities'].items()}
+    odd = None
+    if rng.random() < 0.15:  # a relationship or property set in base with its type name in another letter case
+        rels = [i for i, r in model['entities'].items() if r.startswith(('IFCREL', 'IFCPROPERTYSET'))]
+        if rels:
+            odd = rng.choice(rels)
+            p = model['entities'][odd].index('(')
+            model['entities'][odd] = rng.choice(ODD_CASE)(model['entities'][odd][:p]) + model['entities'][odd][p:]
     ids = list(model['entities'])
     hot = rng.sample(ids, min(len(ids), 8))
     top = max(ids) + 1
@@ -250,6 +268,8 @@ def random_case(rng, bases):
     for n, tag in enumerate(('ours', 'theirs')):
         start = top if n == 0 or rng.random() < 0.7 else top + rng.choice([3, 100])
         own = make_edits(rng, model, hot, rng.choice([0, 1, 3, 6, 12]), start, tag)
+        if odd is not None:  # both sides add a member to that record, so that its set attributes are merged
+            own.append(('member', odd, rng.choice(ids), False))
         side = {'header': list(model['header']), 'entities': dict(model['entities'])}
         edits = own + shared
         rng.shuffle(edits)
