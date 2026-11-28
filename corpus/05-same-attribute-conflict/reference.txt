@@ -1,0 +1,20 @@
+1
+{
+  "conflicts": [
+    {
+      "attribute_index": 3,
+      "base_value": "'Wall 3'",
+      "entity_class": "IFCWALL",
+      "entity_id": 59,
+      "local_value": "'Wall 3 north'",
+      "message": "Attribute conflict in both local and remote (prioritising remote)",
+      "original_local_id": 59,
+      "original_remote_id": 59,
+      "remote_value": "'Wall 3 south'",
+      "selected_value": "'Wall 3 south'",
+      "type": "attribute_conflict"
+    }
+  ],
+  "message": "Merge failed due to conflicts",
+  "status": "failed"
+}

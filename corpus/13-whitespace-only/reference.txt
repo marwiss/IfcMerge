@@ -1,0 +1,36 @@
+1
+Use of uninitialized value in subtraction (-) at /opt/ifcmerge/ifcmerge line 108.
+{
+  "conflicts": [
+    {
+      "entity_class": "IFCBUILDING",
+      "entity_id": 23,
+      "local_file": "ours.ifc",
+      "message": "Entity deleted in remote but modified in local",
+      "original_local_id": 23,
+      "original_remote_id": 23,
+      "remote_file": "theirs.ifc",
+      "type": "entity_deleted_and_modified"
+    },
+    {
+      "entity_id": 5,
+      "local_file": "ours.ifc",
+      "message": "Entity required by local was deleted in remote",
+      "original_local_id": 5,
+      "original_remote_id": 5,
+      "remote_file": "theirs.ifc",
+      "type": "required_entity_deleted"
+    },
+    {
+      "entity_id": 22,
+      "local_file": "ours.ifc",
+      "message": "Entity required by local was deleted in remote",
+      "original_local_id": 22,
+      "original_remote_id": 22,
+      "remote_file": "theirs.ifc",
+      "type": "required_entity_deleted"
+    }
+  ],
+  "message": "Merge failed due to conflicts",
+  "status": "failed"
+}

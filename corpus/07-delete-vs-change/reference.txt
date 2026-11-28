@@ -1,0 +1,35 @@
+1
+{
+  "conflicts": [
+    {
+      "entity_class": "IFCWALL",
+      "entity_id": 59,
+      "local_file": "ours.ifc",
+      "message": "Entity deleted in local but modified in remote",
+      "original_local_id": 59,
+      "original_remote_id": 59,
+      "remote_file": "theirs.ifc",
+      "type": "entity_deleted_and_modified"
+    },
+    {
+      "entity_id": 52,
+      "local_file": "ours.ifc",
+      "message": "Entity required by remote was deleted in local",
+      "original_local_id": 52,
+      "original_remote_id": 52,
+      "remote_file": "theirs.ifc",
+      "type": "required_entity_deleted"
+    },
+    {
+      "entity_id": 58,
+      "local_file": "ours.ifc",
+      "message": "Entity required by remote was deleted in local",
+      "original_local_id": 58,
+      "original_remote_id": 58,
+      "remote_file": "theirs.ifc",
+      "type": "required_entity_deleted"
+    }
+  ],
+  "message": "Merge failed due to conflicts",
+  "status": "failed"
+}

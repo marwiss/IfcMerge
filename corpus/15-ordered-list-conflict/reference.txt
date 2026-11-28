@@ -1,0 +1,20 @@
+1
+{
+  "conflicts": [
+    {
+      "attribute_index": 1,
+      "base_value": "(2000.,100.)",
+      "entity_class": "IFCCARTESIANPOINT",
+      "entity_id": 33,
+      "local_value": "(2000.,150.)",
+      "message": "Attribute conflict in both local and remote (prioritising remote)",
+      "original_local_id": 33,
+      "original_remote_id": 33,
+      "remote_value": "(2100.,100.)",
+      "selected_value": "(2100.,100.)",
+      "type": "attribute_conflict"
+    }
+  ],
+  "message": "Merge failed due to conflicts",
+  "status": "failed"
+}

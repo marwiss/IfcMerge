@@ -1,0 +1,3 @@
+ifcmerge commit bd2e277f3bd353ba5b7bc450c91fc092f7d13950 (https://github.com/brunopostle/ifcmerge), GPL-3.0-or-later, run as a program
+perl v5.40.1
+command, in a copy of each case folder: perl /opt/ifcmerge/ifcmerge base.ifc ours.ifc theirs.ifc reference.ifc
