@@ -52,8 +52,11 @@ The command exits with 0 when the files merged, 1 on conflicts (the merged file 
 to standard output or to the file of `--report`. The arguments have the order of a git merge driver, and
 `merged.ifc` may be the same file as `ours.ifc`.
 
-The package installs from a checkout with `pip install ./python`, or pinned to a commit of the repository with
-`#subdirectory=python`.
+The package installs from a checkout with `pip install ./python`, or pinned to a commit of the repository:
+
+```
+pip install "git+https://github.com/marwiss/IfcMerge@<commit>#subdirectory=python"
+```
 
 ## Tests
 

@@ -1,5 +1,5 @@
 # The Python package of IfcMerge. Install it from the repository, pinned to a commit:
-#   pip install "git+<repository URL>@<commit>#subdirectory=python"
+#   pip install "git+https://github.com/marwiss/IfcMerge@<commit>#subdirectory=python"
 # or from a checkout: pip install ./python
 # No licence is stated: it is not decided yet (see README.md).
 [build-system]
