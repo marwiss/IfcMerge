@@ -1,0 +1,177 @@
+"""
+Writes the tables of set attributes (docs/rules.md 5.4) into src/ifcmerge.js and python/ifcmerge_py/core.py, from
+buildingSMART's EXPRESS schemas:
+
+    python -I tools/set_attributes.py IFC2X3=<IFC2X3_TC1.exp> IFC4=<IFC4_ADD2_TC1.exp> IFC4X3=<IFC4X3_ADD2.exp> [--check]
+
+The schema files are read only and never checked in: IFC2X3_TC1.exp and IFC4_ADD2_TC1.exp are in reference_schemas/
+of github.com/buildingSMART/IFC4.3.x-development, and the IFC 4.3 file in annex A of its documentation. The tables are
+facts taken from them, with the source named in the generated code. For every entity that can have instances they hold
+the indexes of its attributes, inherited ones first, that are membership sets (rules 5.4): a SET or a BAG, directly,
+through a defined type or through a SELECT with such a member, that is
+
+- an attribute of a relationship: a subtype of IfcRelationship, or an entity whose name ends with RELATIONSHIP; or
+- a set of properties, quantities, property templates, material constituents or property set definitions (subtypes of
+  IfcProperty, IfcPhysicalQuantity, IfcPropertyTemplate, IfcMaterialConstituent or IfcPropertySetDefinition), or of
+  layered items (IfcLayeredItem).
+
+Sets of geometry, topology, styles, units and the like stay values: two sides that replace a member would otherwise get
+both. With --check nothing is written, and the exit code says whether the files hold the tables these schemas give.
+"""
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TARGETS = {
+    ROOT / 'src' / 'ifcmerge.js': ('  // BEGIN SET ATTRIBUTES', '  // END SET ATTRIBUTES', 'js'),
+    ROOT / 'python' / 'ifcmerge_py' / 'core.py': ('# BEGIN SET ATTRIBUTES', '# END SET ATTRIBUTES', 'py'),
+}
+KEYS = ('IFC2X3', 'IFC4', 'IFC4X3')
+FAMILIES = ('IFCPROPERTY', 'IFCPHYSICALQUANTITY', 'IFCPROPERTYTEMPLATE', 'IFCMATERIALCONSTITUENT',
+            'IFCPROPERTYSETDEFINITION')
+LAYERED = 'IFCLAYEREDITEM'
+
+_COMMENT = re.compile(r'\(\*.*?\*\)', re.S)
+_SCHEMA = re.compile(r'\bSCHEMA\s+(\w+)\s*;')
+_TYPE = re.compile(r'\bTYPE\s+(\w+)\s*=\s*(.*?);.*?\bEND_TYPE\s*;', re.S)
+_ENTITY = re.compile(r'\bENTITY\s+(\w+)(.*?)\bEND_ENTITY\s*;', re.S)
+_PARENT = re.compile(r'\bSUBTYPE\s+OF\s*\(\s*(\w+)\s*\)')
+_SECTION = re.compile(r'^\s*(DERIVE|INVERSE|UNIQUE|WHERE)\b', re.M)
+_AGGREGATE = re.compile(r'^(SET|BAG|LIST|ARRAY)\s*\[[^\]]*\]\s*OF\s+(?:UNIQUE\s+)?(\w+)', re.S)
+
+
+class Schema:
+    def __init__(self, path: Path):
+        text = _COMMENT.sub(' ', path.read_text('utf-8', errors='replace'))
+        self.name = _SCHEMA.search(text).group(1)
+        self.file = path.name
+        self.types = {m.group(1).upper(): ' '.join(m.group(2).split()) for m in _TYPE.finditer(text)}
+        self.entities = {}
+        for m in _ENTITY.finditer(text):
+            name, body = m.group(1).upper(), m.group(2)
+            head, _, rest = body.partition(';')
+            parent = _PARENT.search(head)
+            section = _SECTION.search(rest)
+            explicit = rest[:section.start()] if section else rest
+            own = []
+            for stmt in explicit.split(';'):
+                if ':' in stmt:
+                    left, kind = stmt.split(':', 1)
+                    own.append((' '.join(left.split()), ' '.join(kind.split())))
+            abstract = re.search(r'\bABSTRACT\b', head) is not None
+            self.entities[name] = (abstract, parent.group(1).upper() if parent else None, own)
+        self._attrs = {}
+
+    def attributes(self, name):
+        """The explicit attributes of an entity, inherited ones first; a redeclared attribute keeps its place."""
+        if name not in self._attrs:
+            _, parent, own = self.entities[name]
+            attrs = list(self.attributes(parent)) if parent else []
+            for left, kind in own:
+                if left.upper().startswith('SELF\\'):
+                    short = left.split('.')[-1].upper()
+                    at = next(i for i, (n, _) in enumerate(attrs) if n.upper() == short)
+                    attrs[at] = (attrs[at][0], kind)
+                else:
+                    attrs.append((left, kind))
+            self._attrs[name] = attrs
+        return self._attrs[name]
+
+    def is_a(self, name, families):
+        while name is not None:
+            if name in families:
+                return True
+            name = self.entities[name][1] if name in self.entities else None
+        return False
+
+    def set_members(self, kind, seen=()):
+        """The member types of the SETs and BAGs that an attribute of this type can hold, or [] when it holds none."""
+        kind = re.sub(r'^OPTIONAL\s+', '', kind.strip())
+        m = _AGGREGATE.match(kind)
+        if m:
+            return [m.group(2).upper()] if m.group(1) in ('SET', 'BAG') else []
+        name = kind.split()[0].upper() if kind else ''
+        if name not in self.types or name in seen:
+            return []
+        under = self.types[name]
+        select = re.search(r'\bSELECT\s*\((.*?)\)', under, re.S)
+        if select:
+            return [x for member in select.group(1).split(',') for x in self.set_members(member, seen + (name,))]
+        return self.set_members(under, seen + (name,))
+
+    def table(self) -> dict:
+        """Entity name -> indexes of its membership sets, for the entities that can have instances."""
+        out = {}
+        for name, (abstract, _, _) in sorted(self.entities.items()):
+            if abstract:
+                continue
+            relationship = self.is_a(name, ('IFCRELATIONSHIP',)) or name.endswith('RELATIONSHIP')
+            found = []
+            for i, (_, kind) in enumerate(self.attributes(name)):
+                members = self.set_members(kind)
+                if members and (relationship or any(m == LAYERED or self.is_a(m, FAMILIES) for m in members)):
+                    found.append(i)
+            if found:
+                out[name] = found
+        return out
+
+
+def encoded(t: dict) -> list:
+    return [f"{name}:{','.join(map(str, found))}" for name, found in sorted(t.items())]
+
+
+def block(schemas: dict, lang: str) -> list:
+    """The lines between the markers: the source of each table, then one wrapped string per schema."""
+    c = '  //' if lang == 'js' else '#'
+    lines = [f"{c} Generated by tools/set_attributes.py from buildingSMART's EXPRESS schemas; do not edit by hand. Each",
+             f'{c} table lists, per entity, the indexes of its membership sets (docs/rules.md 5.4). Sources, (c) buildingSMART',
+             f'{c} International Limited, used in software development with attribution: IFC2X3 and IFC4 from',
+             f'{c} reference_schemas/ in github.com/buildingSMART/IFC4.3.x-development, IFC4X3 from annex A of the IFC 4.3',
+             f'{c} documentation.']
+    for key, s in schemas.items():
+        lines.append(f'{c}   {key}: schema {s.name}, file {s.file}')
+    lines.append('  const SET_TABLES = {' if lang == 'js' else 'SET_TABLES = {')
+    for n, (key, s) in enumerate(schemas.items()):
+        parts, cur = [], ''
+        for item in encoded(s.table()):
+            if cur and len(cur) + len(item) + 1 > 100:
+                parts.append(cur)
+                cur = ''
+            cur += item + ';'
+        parts.append(cur.rstrip(';'))
+        if lang == 'js':
+            lines.append(f'    {key}:')
+            lines += [f"      '{p}'" + (' +' if i < len(parts) - 1 else (',' if n < len(schemas) - 1 else ''))
+                      for i, p in enumerate(parts)]
+        else:
+            lines.append(f"    '{key}': (")
+            lines += [f"        '{p}'" + ('),' if i == len(parts) - 1 else '') for i, p in enumerate(parts)]
+    lines.append('  };' if lang == 'js' else '}')
+    return lines
+
+
+def main(argv) -> int:
+    check = '--check' in argv
+    paths = dict(a.split('=', 1) for a in argv if '=' in a)
+    if sorted(paths) != sorted(KEYS):
+        print(__doc__.strip().split('\n\n')[1])
+        return 2
+    schemas = {key: Schema(Path(paths[key])) for key in KEYS}
+    same = True
+    for target, (begin, end, lang) in TARGETS.items():
+        text = target.read_text('utf-8')
+        a, b = text.index(begin) + len(begin), text.index(end)
+        new = text[:a] + '\n' + '\n'.join(block(schemas, lang)) + '\n' + text[b:]
+        same = same and new == text
+        if new != text and not check:
+            target.write_text(new, 'utf-8', newline='\n')
+        print(f"{target.relative_to(ROOT)}: {'up to date' if new == text else 'differs' if check else 'written'}")
+    for key, s in schemas.items():
+        t = s.table()
+        print(f'{key} ({s.name}): {len(t)} entities with {sum(map(len, t.values()))} membership sets')
+    return 0 if same or not check else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
