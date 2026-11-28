@@ -1,0 +1,8 @@
+# Local working documents and session files: never in git
+.claude/
+CLAUDE.md
+# Python bytecode and build output
+__pycache__/
+*.egg-info/
+build/
+dist/
