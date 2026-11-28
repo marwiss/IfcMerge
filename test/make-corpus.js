@@ -660,18 +660,18 @@ const IFCMERGE = {
   '20-identical-additions': 'ifcmerge renumbers ours\' identical copy and writes the property set twice, with the same GlobalIds. An addition made identically on both sides is written once (rules 4.2).',
   '21-type-change-one-side': 'ifcmerge fails on every class change, also one that only one side made (class_changed). A class change on one side is taken when the record keeps its GlobalId, as here (rules 5.1).',
   '23-header-text-order': 'ifcmerge writes base\'s header and drops both sides\' time stamps, as in case 11. The header merges attribute by attribute, and of two changed time stamps the greater is taken (rules 8).',
-  '28-complex-record': 'ifcmerge merges and writes the complex record as #80=(), so the curve is lost without a conflict. A complex record is one value, and two different changes to it are a conflict on the entity (rules 2.5, 5.2).'
+  '28-complex-record': 'ifcmerge merges and writes the complex record as #80=(), so the curve is lost without a conflict. A complex record is one value, and two different changes to it are a conflict on the entity (rules 2.5, 5.2).',
+  '29-guard-floor': 'ifcmerge renumbers ours\' guard with its other additions, so the guard moves from #201 to #204, and writes it although the result goes higher. Guards are taken out of the merge, raise the floor for new ids, and are written only where needed, never moved (rules 4.4).',
+  '30-two-guards': 'ifcmerge writes both guards and moves ours\' from #201 to #276. Only the highest guard is kept, unchanged and at its id (rules 4.4).',
+  '31-rewritten': 'ifcmerge reads the moved ids as deletions and changes and fails on them one by one (delete-modify and references to deleted instances). A side written anew is one conflict on the whole file (rules 9.5).',
+  '32-schema-change': 'ifcmerge merges and writes base\'s schema, so ours\' change of schema is dropped without a word. A schema change is a conflict on the whole file (rules 8, 9.5).',
+  '33-globalid-change': 'ifcmerge merges and takes ours\' new GlobalId for wall 2. A GlobalId changed on one side reads as another instance on the same id: a conflict on the entity (rules 5.1).',
+  '34-duplicate-globalid': 'ifcmerge merges and writes both walls with the same GlobalId, which is not valid IFC. Two records from different sides with one GlobalId are a conflict (rules 9.6).'
 };
 // Cases without a reference result from ifcmerge, and why.
 const NO_REFERENCE = {
   '22-id-floor': 'ifcmerge has no id floor, so it cannot be run on this case as it is meant.',
-  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.',
-  '29-guard-floor': 'No reference result yet.',
-  '30-two-guards': 'No reference result yet.',
-  '31-rewritten': 'No reference result yet.',
-  '32-schema-change': 'No reference result yet.',
-  '33-globalid-change': 'No reference result yet.',
-  '34-duplicate-globalid': 'No reference result yet.'
+  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.'
 };
 
 fs.mkdirSync(OUT, { recursive: true });

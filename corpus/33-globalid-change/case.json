@@ -18,7 +18,7 @@
   ],
   "renumbered": [],
   "ifcmerge": {
-    "agrees": null,
-    "reason": "No reference result yet."
+    "agrees": false,
+    "reason": "ifcmerge merges and takes ours' new GlobalId for wall 2. A GlobalId changed on one side reads as another instance on the same id: a conflict on the entity (rules 5.1)."
   }
 }

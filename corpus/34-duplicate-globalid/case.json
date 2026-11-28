@@ -59,7 +59,7 @@
     ]
   ],
   "ifcmerge": {
-    "agrees": null,
-    "reason": "No reference result yet."
+    "agrees": false,
+    "reason": "ifcmerge merges and writes both walls with the same GlobalId, which is not valid IFC. Two records from different sides with one GlobalId are a conflict (rules 9.6)."
   }
 }

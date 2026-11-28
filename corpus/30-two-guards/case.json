@@ -5,7 +5,7 @@
   "conflicts": [],
   "renumbered": [],
   "ifcmerge": {
-    "agrees": null,
-    "reason": "No reference result yet."
+    "agrees": false,
+    "reason": "ifcmerge writes both guards and moves ours' from #201 to #276. Only the highest guard is kept, unchanged and at its id (rules 4.4)."
   }
 }

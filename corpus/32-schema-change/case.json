@@ -18,7 +18,7 @@
   ],
   "renumbered": [],
   "ifcmerge": {
-    "agrees": null,
-    "reason": "No reference result yet."
+    "agrees": false,
+    "reason": "ifcmerge merges and writes base's schema, so ours' change of schema is dropped without a word. A schema change is a conflict on the whole file (rules 8, 9.5)."
   }
 }

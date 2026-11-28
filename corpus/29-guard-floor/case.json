@@ -18,7 +18,7 @@
     ]
   ],
   "ifcmerge": {
-    "agrees": null,
-    "reason": "No reference result yet."
+    "agrees": false,
+    "reason": "ifcmerge renumbers ours' guard with its other additions, so the guard moves from #201 to #204, and writes it although the result goes higher. Guards are taken out of the merge, raise the floor for new ids, and are written only where needed, never moved (rules 4.4)."
   }
 }

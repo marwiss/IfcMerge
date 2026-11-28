@@ -421,6 +421,9 @@ not, the rule here is kept as a deliberate difference. `test/run.js` checks ever
 | 8 | Identical additions (4.2; case 20) | Renumbers ours' copy and writes both, with duplicate GlobalIds. | **Kept**: written once. |
 | 9 | References inside strings (4.3; case 09) | Rewrites `#n` in strings when renumbering. | **Kept**: strings are data and never change. |
 | 10 | Complex records (2.5, 5.2; case 28) | Merges two different changes to a complex record and writes it as `()`, so the instance is lost. | **Kept**: a complex record is one value, and two different changes to it are a conflict. |
+| 11 | Guards for STEP ids (4.4; cases 29, 30) | Handles a guard as an ordinary addition: renumbers and so moves it, and writes every guard. | **Kept**: guards are taken out of the merge, raise the floor for new ids, and only the highest is written, unchanged, where needed. |
+| 12 | Sides that are no edit in place (8, 9.5; cases 31, 32) | Fails on a side written anew one instance at a time; merges a schema change and writes base's schema. | **Kept**: one conflict on the whole file in both cases. |
+| 13 | GlobalIds (5.1, 9.6; cases 33, 34) | Takes a GlobalId changed on one side, and writes two records with one GlobalId. | **Kept**: both are conflicts. |
 
 Reports also differ in form, on purpose: ifcmerge numbers attributes from 1 (here from 0, like the rules), shows the
 renumbered side's values after renumbering (here as written in its file, 9.1), and names the deleted entity for a

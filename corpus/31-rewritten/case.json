@@ -18,7 +18,7 @@
   ],
   "renumbered": [],
   "ifcmerge": {
-    "agrees": null,
-    "reason": "No reference result yet."
+    "agrees": false,
+    "reason": "ifcmerge reads the moved ids as deletions and changes and fails on them one by one (delete-modify and references to deleted instances). A side written anew is one conflict on the whole file (rules 9.5)."
   }
 }
