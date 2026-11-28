@@ -33,6 +33,8 @@ Node (any current version) is used only as a local check; the library does not n
 node test/run.js            # every corpus case plus property checks
 node test/make-corpus.js    # rewrites corpus/ from the generator
 node test/bench.js 50       # rough timing on a synthetic 50 MB model, generated in memory
+node test/bench-real.js <model.ifc> [--scenario conflicts|clean] [--chunks]
+                            # timing and peak memory on a real model, edited in memory (3 runs)
 ```
 
 ## Clean room
