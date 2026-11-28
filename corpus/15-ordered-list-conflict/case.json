@@ -12,7 +12,8 @@
       "ref": null,
       "base": "(2000.,100.)",
       "ours": "(2000.,150.)",
-      "theirs": "(2100.,100.)"
+      "theirs": "(2100.,100.)",
+      "deletedBy": null
     }
   ],
   "renumbered": [],

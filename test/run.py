@@ -62,6 +62,7 @@ def conflict_set(conflicts, swap):
         x = dict(c)
         if swap:
             x['ours'], x['theirs'] = c['theirs'], c['ours']
+            x['deletedBy'] = {'ours': 'theirs', 'theirs': 'ours'}.get(c['deletedBy'], c['deletedBy'])
         out.append(dumps(x))
     return sorted(out)
 

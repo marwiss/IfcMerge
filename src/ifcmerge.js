@@ -683,7 +683,8 @@
       const bs = splitRecord(b), os = splitRecord(o), ts = splitRecord(t);
       if (bs === null || os === null || ts === null || bs.type !== os.type || bs.type !== ts.type ||
         bs.attrs.length !== os.attrs.length || bs.attrs.length !== ts.attrs.length) {
-        addConflict({ kind: 'entity', section, id, entity: typeOf(b), attribute: null, ref: null, base: b, ours: oRaw, theirs: tRaw });
+        addConflict({ kind: 'entity', section, id, entity: typeOf(b), attribute: null, ref: null, base: b, ours: oRaw,
+          theirs: tRaw, deletedBy: null });
         return partial ? b : null;
       }
       const n = bs.attrs.length, attrs = new Array(n);
@@ -706,10 +707,11 @@
           // Owner history: the side that keeps its ids wins (rules 5.5).
           attrs[i] = renumberOurs ? ti : oi;
           resolved.push({ kind: 'owner-history', section, id, entity: bs.type, attribute: i, ref: null, base: bi,
-            ours: oAttrs[i], theirs: tAttrs[i], chosen: renumberOurs ? 'theirs' : 'ours' });
+            ours: oAttrs[i], theirs: tAttrs[i], deletedBy: null, chosen: renumberOurs ? 'theirs' : 'ours' });
           continue;
         }
-        addConflict({ kind: 'attribute', section, id, entity: bs.type, attribute: i, ref: null, base: bi, ours: oAttrs[i], theirs: tAttrs[i] });
+        addConflict({ kind: 'attribute', section, id, entity: bs.type, attribute: i, ref: null, base: bi, ours: oAttrs[i],
+          theirs: tAttrs[i], deletedBy: null });
         conflict = true;
         attrs[i] = bi;
       }
@@ -763,7 +765,8 @@
         if (o === undefined && t === undefined) { decision[i] = DELETED; deletions++; continue; }
         if (!(o === undefined ? tc : oc)) { decision[i] = DELETED; deletions++; continue; }
         addConflict({ kind: 'delete-modify', section: 'data', id, entity: typeOf(b), attribute: null, ref: null, base: b,
-          ours: oRaw === undefined ? null : oRaw, theirs: tRaw === undefined ? null : tRaw });
+          ours: oRaw === undefined ? null : oRaw, theirs: tRaw === undefined ? null : tRaw,
+          deletedBy: oRaw === undefined ? 'ours' : 'theirs' });
         conflictRecords.push({ id, b, o: oRaw === undefined ? null : oRaw, t: tRaw === undefined ? null : tRaw });
         decision[i] = partial ? BASE : EXCLUDED;
         if (partial) { kept++; touched.push(i); }
@@ -810,8 +813,10 @@
         if (seen.has(key)) return;
         seen.add(key);
         const v = report();
+        const byOurs = indexOf(SO, ref) < 0, byTheirs = indexOf(ST, ref) < 0;
         conflicts.push({ kind: 'reference-to-deleted', section: 'data', id: v.id, entity: typeOf(rec), attribute: attr,
-          ref, base: attrOf(v.b, attr), ours: attrOf(v.o, attr), theirs: attrOf(v.t, attr) });
+          ref, base: attrOf(v.b, attr), ours: attrOf(v.o, attr), theirs: attrOf(v.t, attr),
+          deletedBy: byOurs && byTheirs ? 'both' : byOurs ? 'ours' : 'theirs' });
       });
       for (const i of touched) {
         const id = SB.ids[i];
@@ -841,7 +846,7 @@
         if (o === undefined && t === undefined) continue;
         if (!(o === undefined ? tc : oc)) continue;
         addConflict({ kind: 'delete-modify', section: 'header', id: key, entity: typeOf(b), attribute: null, ref: null, base: b,
-          ours: o === undefined ? null : o, theirs: t === undefined ? null : t });
+          ours: o === undefined ? null : o, theirs: t === undefined ? null : t, deletedBy: o === undefined ? 'ours' : 'theirs' });
         if (partial) header.push(b);
         continue;
       }
@@ -855,7 +860,8 @@
     for (const key of addedKeys) {
       const o = ho.map.get(key), t = ht.map.get(key);
       if (o !== undefined && t !== undefined && o !== t) {
-        addConflict({ kind: 'entity', section: 'header', id: key, entity: typeOf(o), attribute: null, ref: null, base: null, ours: o, theirs: t });
+        addConflict({ kind: 'entity', section: 'header', id: key, entity: typeOf(o), attribute: null, ref: null, base: null,
+          ours: o, theirs: t, deletedBy: null });
         continue;
       }
       header.push(o !== undefined ? o : t);

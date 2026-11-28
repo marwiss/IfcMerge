@@ -104,8 +104,10 @@ function text(m, eol = '\n') {
   return lines.join(eol);
 }
 
-const conflict = (kind, id, entity, attribute, base, ours, theirs, ref = null, section = 'data') =>
-  ({ kind, section, id, entity, attribute, ref, base, ours, theirs });
+// deletedBy: for a reference to a deleted entity it is stated per case; for delete-modify it is the side without a value.
+const conflict = (kind, id, entity, attribute, base, ours, theirs, ref = null, deletedBy = null, section = 'data') =>
+  ({ kind, section, id, entity, attribute, ref, base, ours, theirs,
+    deletedBy: kind === 'delete-modify' ? (ours === null ? 'ours' : 'theirs') : deletedBy });
 
 /** The renumbering of the ids from .. to, to first and upwards, as the pairs [old id, new id]. */
 const pairs = (from, to, first) => Array.from({ length: to - from + 1 }, (_, i) => [from + i, first + i]);
@@ -214,8 +216,8 @@ add({
     setAttr(ours, 60, 4, '(#39,#49)');
     setAttr(theirs, 59, 2, "'Wall 3 renamed'");
     return { ours, theirs, conflicts: [conflict('delete-modify', 59, 'IFCWALL', null, base.e.get(59), null, theirs.e.get(59)),
-      conflict('reference-to-deleted', 59, 'IFCWALL', 5, '#52', null, '#52', 52),
-      conflict('reference-to-deleted', 59, 'IFCWALL', 6, '#58', null, '#58', 58)] };
+      conflict('reference-to-deleted', 59, 'IFCWALL', 5, '#52', null, '#52', 52, 'ours'),
+      conflict('reference-to-deleted', 59, 'IFCWALL', 6, '#58', null, '#58', 58, 'ours')] };
   }
 });
 
@@ -229,7 +231,7 @@ add({
     theirs.e.set(77, "IFCPROPERTYSINGLEVALUE('ThermalTransmittance',$,IFCTHERMALTRANSMITTANCEMEASURE(0.18),$)");
     theirs.e.set(78, `IFCPROPERTYSET('${guid(26)}',#5,'Pset_WallCommon',$,(#77))`);
     theirs.e.set(79, `IFCRELDEFINESBYPROPERTIES('${guid(27)}',#5,$,$,(#49),#78)`);
-    return { ours, theirs, conflicts: [conflict('reference-to-deleted', 79, 'IFCRELDEFINESBYPROPERTIES', 4, null, null, '(#49)', 49)] };
+    return { ours, theirs, conflicts: [conflict('reference-to-deleted', 79, 'IFCRELDEFINESBYPROPERTIES', 4, null, null, '(#49)', 49, 'ours')] };
   }
 });
 

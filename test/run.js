@@ -31,7 +31,10 @@ function check(name, cond, detail) {
 function conflictSet(list, swap) {
   return list.map((c) => {
     const x = Object.assign({}, c);
-    if (swap) { x.ours = c.theirs; x.theirs = c.ours; }
+    if (swap) {
+      x.ours = c.theirs; x.theirs = c.ours;
+      if (c.deletedBy === 'ours' || c.deletedBy === 'theirs') x.deletedBy = c.deletedBy === 'ours' ? 'theirs' : 'ours';
+    }
     return json(x);
   }).sort();
 }

@@ -12,7 +12,8 @@
       "ref": null,
       "base": "IFCWALL('1MergeCorpusGuid000010',#5,'Wall 3',$,$,#52,#58,$,.STANDARD.)",
       "ours": null,
-      "theirs": "IFCWALL('1MergeCorpusGuid000010',#5,'Wall 3 renamed',$,$,#52,#58,$,.STANDARD.)"
+      "theirs": "IFCWALL('1MergeCorpusGuid000010',#5,'Wall 3 renamed',$,$,#52,#58,$,.STANDARD.)",
+      "deletedBy": "ours"
     },
     {
       "kind": "reference-to-deleted",
@@ -23,7 +24,8 @@
       "ref": 52,
       "base": "#52",
       "ours": null,
-      "theirs": "#52"
+      "theirs": "#52",
+      "deletedBy": "ours"
     },
     {
       "kind": "reference-to-deleted",
@@ -34,7 +36,8 @@
       "ref": 58,
       "base": "#58",
       "ours": null,
-      "theirs": "#58"
+      "theirs": "#58",
+      "deletedBy": "ours"
     }
   ],
   "renumbered": [],

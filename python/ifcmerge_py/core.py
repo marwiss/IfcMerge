@@ -591,9 +591,12 @@ def _str(v):
     return None if v is None else v.decode('utf-8', 'replace')
 
 
-def _conflict(kind, section, id_, entity, attribute, ref, base, ours, theirs):
+def _conflict(kind, section, id_, entity, attribute, ref, base, ours, theirs, deleted_by=None):
+    if kind == 'delete-modify':  # the side that no longer has the record deleted it
+        deleted_by = 'ours' if ours is None else 'theirs'
     return {'kind': kind, 'section': section, 'id': id_ if section == 'data' else _str(id_), 'entity': _str(entity),
-            'attribute': attribute, 'ref': ref, 'base': _str(base), 'ours': _str(ours), 'theirs': _str(theirs)}
+            'attribute': attribute, 'ref': ref, 'base': _str(base), 'ours': _str(ours), 'theirs': _str(theirs),
+            'deletedBy': deleted_by}
 
 
 def _conflict_key(c):
@@ -880,8 +883,10 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
                     return
                 seen.add(key)
                 rid, vb, vo, vt = report()
+                by_ours, by_theirs = index_of(O, ref) < 0, index_of(T, ref) < 0
                 conflicts.append(_conflict('reference-to-deleted', 'data', rid, type_of(rec), attr, ref,
-                                           attr_of(vb, attr), attr_of(vo, attr), attr_of(vt, attr)))
+                                           attr_of(vb, attr), attr_of(vo, attr), attr_of(vt, attr),
+                                           'both' if by_ours and by_theirs else 'ours' if by_ours else 'theirs'))
             for_each_ref(rec, visit)
 
         for i in touched:

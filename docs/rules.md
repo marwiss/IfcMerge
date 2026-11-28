@@ -243,6 +243,7 @@ side's own file already held the broken reference.
 - `id` is the referencing instance's id as written in the file it came from (the old id for a renumbered addition);
   `attribute` is the top-level attribute index holding the reference (`null` in a complex record); `ref` is `n`.
 - `base`, `ours` and `theirs` are that attribute in each file that has the referencing instance, else `null`.
+- `deletedBy` is the side that no longer has instance `n`, or `both`.
 - One conflict per referencing id, attribute and referenced id.
 
 References to ids that exist in none of the three files were already broken in the input and are left as they are
@@ -274,6 +275,16 @@ Each conflict is an object with exactly these fields:
 | `attribute` | the attribute index, or `null` for a whole record |
 | `ref` | the referenced deleted id for `reference-to-deleted`, else `null` |
 | `base`, `ours`, `theirs` | the canonical text of the attribute (or whole record) in each file, `null` where absent |
+| `deletedBy` | `ours`, `theirs` or `both`: who deleted, for `delete-modify` and `reference-to-deleted`; else `null` |
+
+What each side did follows from the kind:
+
+| kind | ours and theirs |
+| --- | --- |
+| `attribute` | Both changed the attribute, to different values. |
+| `entity` | Both changed the record, in ways that cannot be merged attribute by attribute: another type, another number of attributes, or a complex record. In the header with `base` `null`: both added a record under the same key, with different contents. |
+| `delete-modify` | The side in `deletedBy` deleted the instance, and its value is `null`; the other side changed it. |
+| `reference-to-deleted` | The side in `deletedBy` deleted instance `ref`, or both did. The sides whose value is not `null` have the instance that refers to it: added by them where `base` is `null`, otherwise kept or changed. |
 
 Values are shown as written in each file, before renumbering, so that they can be found there and so that swapping
 ours and theirs swaps the report. When the renumbered side refers to its own additions, both sides can therefore show
