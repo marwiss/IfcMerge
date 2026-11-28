@@ -3,6 +3,7 @@
   "description": "Theirs only reformats base: CR LF line breaks, comments, spaces around = and after commas, a record over several lines. That is no change. Ours renames the building. The output has the line breaks of base.",
   "expected": "merged",
   "conflicts": [],
+  "renumbered": [],
   "ifcmerge": {
     "agrees": false,
     "reason": "ifcmerge reads the reformatted records of theirs as deleted and fails. Whitespace, comments and line breaks are not changes (rules 2.4)."

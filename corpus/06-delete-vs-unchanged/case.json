@@ -3,6 +3,7 @@
   "description": "Ours deletes wall 3 (#50-#59) and removes it from the storey; theirs leaves it alone and renames the space. The wall is deleted.",
   "expected": "merged",
   "conflicts": [],
+  "renumbered": [],
   "ifcmerge": {
     "agrees": true
   }

@@ -23,7 +23,22 @@ from ifcmerge_py.__main__ import main as cli  # noqa: E402
 failures = 0
 checks = 0
 OPTIONS = {'renumber': 'renumber', 'setMerge': 'set_merge', 'resolveOwnerHistory': 'resolve_owner_history',
-           'partial': 'partial'}
+           'partial': 'partial', 'idFloor': 'id_floor'}
+
+
+def cli_options(options) -> list:
+    """The options of case.json as arguments of the command line."""
+    out = []
+    for k, v in options.items():
+        if k == 'renumber':
+            out += ['--renumber', v]
+        elif k == 'idFloor':
+            out += ['--id-floor', str(v)]
+        elif k == 'partial' and v:
+            out.append('--partial')
+        elif k in ('setMerge', 'resolveOwnerHistory') and not v:
+            out.append('--no-set-merge' if k == 'setMerge' else '--no-resolve-owner-history')
+    return out
 
 
 def dumps(x) -> str:
@@ -106,6 +121,12 @@ def run_case(folder: Path):
             missing = missing_base_refs(p['text'], M.parse(base))
             check('partial: no reference to a deleted entity', not missing, missing)
 
+    # The renumbering, and the largest id: of the three files and of the new ids.
+    check('renumbered as in case.json', dumps(r['renumbered']) == dumps(info['renumbered']), dumps(r['renumbered']))
+    top = max([M.parse(x).max_id for x in (base, ours, theirs)] + [p[1] for p in r['renumbered']])
+    check('stats.maxId', r['stats']['maxId'] == top and r['stats']['renumbered'] == len(r['renumbered']),
+          r['stats']['maxId'])
+
     # Determinism.
     again = M.merge(base, ours, theirs, **opts)
     check('deterministic', again['text'] == r['text'] and dumps(again['conflicts']) == dumps(r['conflicts']))
@@ -163,14 +184,15 @@ def run_case(folder: Path):
     with tempfile.TemporaryDirectory() as tmp:
         out, report = Path(tmp) / 'merged.ifc', Path(tmp) / 'report.json'
         args = [str(folder / 'base.ifc'), str(folder / 'ours.ifc'), str(folder / 'theirs.ifc'), str(out),
-                '--report', str(report)]
+                '--report', str(report)] + cli_options(info.get('options') or {})
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             code = cli(args)
         rep = json.loads(report.read_text('utf-8')) if report.exists() else {}
         check('command line: exit code and file', code == (0 if r['ok'] else 1) and out.exists() == r['ok']
               and (not r['ok'] or out.read_bytes() == r['text']), f'exit {code}')
         check('command line: report', rep.get('ok') == r['ok'] and dumps(rep.get('conflicts')) == dumps(r['conflicts'])
-              and dumps(rep.get('resolved')) == dumps(r['resolved']), dumps(rep)[:300])
+              and dumps(rep.get('resolved')) == dumps(r['resolved'])
+              and dumps(rep.get('renumbered')) == dumps(r['renumbered']), dumps(rep)[:300])
     print('  ok' if failures == before else '  FAILED')
 
 
@@ -237,7 +259,7 @@ def compare_with_ifcmerge(folder: Path, info, r, eol):
                       else 'both fail, ifcmerge on ' + ', '.join(theirs_keys) + '; we on ' + ', '.join(our_keys))
     if agrees is None:
         tally['none'].append(info['name'])
-        print('  ifcmerge: no reference result yet')
+        print('  ifcmerge: no reference result' + (f" ({declared['reason']})" if declared.get('reason') else ''))
         return
     tally['agrees' if agrees else 'differs'].append(info['name'])
     if agrees:

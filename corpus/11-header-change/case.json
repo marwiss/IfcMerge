@@ -3,6 +3,7 @@
   "description": "Ours changes the view definition in FILE_DESCRIPTION and the FILE_NAME time stamp; theirs changes the FILE_NAME time stamp to an earlier value and the originating system, and renames the storey. The header merges attribute by attribute; the later time stamp wins.",
   "expected": "merged",
   "conflicts": [],
+  "renumbered": [],
   "ifcmerge": {
     "agrees": false,
     "reason": "ifcmerge writes base's header and drops both sides' header changes, so a changed view definition or schema on one side would be lost silently. The header merges attribute by attribute (rules 8)."

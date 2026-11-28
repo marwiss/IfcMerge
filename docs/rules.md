@@ -113,8 +113,13 @@ also the side whose value wins where 5.5 resolves a conflict.
 - **No collision, and both sides have own additions**: every own addition of the renumbered side gets a new id. A
   shared id (same record on both sides) keeps its id and is written once.
 - **Otherwise** (only one side has own additions): nothing is renumbered; shared ids are written once.
-- New ids: let `M` be the largest id in base and in the side that keeps its ids. The renumbered ids, sorted in
-  ascending numeric order, get `M+1`, `M+2`, ... in that order.
+- New ids: let `M` be the largest id in base and in the side that keeps its ids, or the id floor if that is larger.
+  The renumbered ids, sorted in ascending numeric order, get `M+1`, `M+2`, ... in that order.
+- The **id floor** is the option `idFloor` (default 0): the largest id that any earlier version of the file has had,
+  for a caller that keeps track of it. An application that edits in place never gives a new instance the id of a
+  deleted one (3), and with the floor the merge does not either: without it, a new id can be one that a version before
+  base had, when the instances with the largest ids have been deleted since. The floor only moves the new ids; it
+  never causes a renumbering (corpus case 22).
 
 A shared addition needs no new id when nothing collides: its record is the same on both sides, and every id it refers
 to is either in base or is itself shared, because the other side's copy could not refer to an id that side does not
@@ -351,30 +356,33 @@ compares conflicts.
   `forEach`) from id to canonical record, and `store` the internal index (see below).
 - `IfcMerge.createParser()` returns `{push(chunk), end()}` for reading a file in pieces; `end()` returns the model.
 - `IfcMerge.merge(base, ours, theirs, options)` takes texts or models (also hand-built `{header, entities: Map}`)
-  and returns `{ok, text, conflicts, resolved, stats}`. Options: `renumber` (`"ours"` default, or `"theirs"`),
-  `setMerge` (default true), `resolveOwnerHistory` (default true), `partial` (default false), `chunks` (default false:
-  when true, the output comes as `chunks`, an array of strings to write in turn or to pass to a Blob, and `text` is
-  null).
+  and returns `{ok, text, conflicts, resolved, renumbered, stats}`. Options: `renumber` (`"ours"` default, or
+  `"theirs"`), `setMerge` (default true), `resolveOwnerHistory` (default true), `partial` (default false), `idFloor`
+  (default 0, see 4.2), `chunks` (default false: when true, the output comes as `chunks`, an array of strings to write
+  in turn or to pass to a Blob, and `text` is null).
+- `renumbered` is the renumbering of 4.2 as pairs `[old id, new id]`, in ascending order, and empty when no id
+  changed; `stats.renumberedSide` names the side. `stats.maxId` is the largest id in the three files and among the new
+  ids: the id floor to give the next merge of the same file.
 - `IfcMerge.serialize(model, {chunks})` writes a model as in 10, as one string or as chunks.
 
 The Python package `ifcmerge_py` has the same functions under Python names, and gives the same bytes, conflicts and
 errors (`test/cross.py` checks that):
 
 - `parse(text)`, `create_parser()` with `push(chunk)` and `end()`, `serialize(model, eol=None)` and
-  `merge(base, ours, theirs, *, renumber='ours', set_merge=True, resolve_owner_history=True, partial=False)`, which
-  returns a dict with the keys `ok`, `text`, `conflicts`, `resolved` and `stats`. The conflicts are dicts with the
-  fields of 9.1.
+  `merge(base, ours, theirs, *, renumber='ours', set_merge=True, resolve_owner_history=True, partial=False,
+  id_floor=0)`, which returns a dict with the keys `ok`, `text`, `conflicts`, `resolved`, `renumbered` and `stats`.
+  The conflicts are dicts with the fields of 9.1.
 - Texts are `bytes` or `str`. Bytes are merged as they are, whatever their encoding, and give bytes; a `str` gives a
   `str`. There is no `chunks` option, and `create_parser` reads when `end()` is called.
 - A file that does not read raises `ParseError`, with `line`, and in `merge` with `input` (`base`, `ours` or `theirs`).
 - `python -m ifcmerge_py base.ifc ours.ifc theirs.ifc merged.ifc` merges files. Options: `--renumber ours|theirs`,
-  `--no-set-merge`, `--no-resolve-owner-history`, `--partial` and `--report FILE`. Exit code 0: merged, and
-  `merged.ifc` is written. Exit code 1: conflicts, and `merged.ifc` is left alone, or with `--partial` written with
-  every conflict resolved to base. Exit code 2: an input does not read, or the command is used wrongly. The report is
-  written as JSON to standard output, or to the file of `--report`: `{"ok", "conflicts", "resolved", "stats",
-  "version"}`, or for exit code 2 `{"ok": false, "error": {"code", "input", "line", "message"}}`. Every input is read
-  before anything is written, and `merged.ifc` is replaced in one step, so it may be the same file as `ours.ifc`, as a
-  git merge driver needs.
+  `--no-set-merge`, `--no-resolve-owner-history`, `--id-floor N`, `--partial` and `--report FILE`. Exit code 0:
+  merged, and `merged.ifc` is written. Exit code 1: conflicts, and `merged.ifc` is left alone, or with `--partial`
+  written with every conflict resolved to base. Exit code 2: an input does not read, or the command is used wrongly.
+  The report is written as JSON to standard output, or to the file of `--report`: `{"ok", "conflicts", "resolved",
+  "renumbered", "stats", "version"}`, or for exit code 2 `{"ok": false, "error": {"code", "input", "line",
+  "message"}}`. Every input is read before anything is written, and `merged.ifc` is replaced in one step, so it may be
+  the same file as `ours.ifc`, as a git merge driver needs.
 
 The JavaScript keeps memory low for large files, which the rules do not depend on: a model holds its source text and,
 per entity, typed-array entries for the id, the record's offsets and flags; ids are looked up in a dense

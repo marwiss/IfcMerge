@@ -15,6 +15,7 @@
       "theirs": "IFCWALL('1MergeCorpusGuid000010',#5,'Wall 3b',$,$,#52,#58,$,.STANDARD.)"
     }
   ],
+  "renumbered": [],
   "ifcmerge": {
     "agrees": true
   }

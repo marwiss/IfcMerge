@@ -7,7 +7,8 @@ Exit code 0: merged, and merged.ifc is written. Exit code 1: conflicts; merged.i
 written with every conflict resolved to base). Exit code 2: an input does not read, or the command is used wrongly.
 The report goes to standard output, or to the file given with --report, as JSON:
 
-    {"ok": true|false, "conflicts": [...], "resolved": [...], "stats": {...}, "version": "..."}
+    {"ok": true|false, "conflicts": [...], "resolved": [...], "renumbered": [[old, new], ...], "stats": {...},
+     "version": "..."}
     {"ok": false, "error": {"code": "...", "input": "base"|"ours"|"theirs"|null, "line": n|null, "message": "..."}}
 
 The arguments have the order of a git merge driver (%O %A %B, with the result written over %A when merged.ifc names the
@@ -38,6 +39,8 @@ def _arguments(argv):
     p.add_argument('--no-set-merge', action='store_true', help='treat sets of references as plain values')
     p.add_argument('--no-resolve-owner-history', action='store_true',
                    help='report differing owner histories as conflicts instead of resolving them')
+    p.add_argument('--id-floor', type=int, default=0, metavar='N',
+                   help='give out new ids above N, the largest id that an earlier version of the file has had')
     p.add_argument('--partial', action='store_true',
                    help='write the merged file also when there are conflicts, each resolved to base (exit code 1)')
     p.add_argument('--report', metavar='FILE', help='write the JSON report to FILE instead of standard output')
@@ -93,13 +96,14 @@ def main(argv=None) -> int:
             return _fail(args, e.code, str(e), e.input, e.line)
         del text
     r = merge(*models, renumber=args.renumber, set_merge=not args.no_set_merge,
-              resolve_owner_history=not args.no_resolve_owner_history, partial=args.partial)
+              resolve_owner_history=not args.no_resolve_owner_history, partial=args.partial,
+              id_floor=args.id_floor)
     del models
     try:
         if r['text'] is not None:
             _write_atomically(args.merged, r['text'])
-        _emit({'ok': r['ok'], 'conflicts': r['conflicts'], 'resolved': r['resolved'], 'stats': r['stats'],
-               'version': VERSION}, args.report)
+        _emit({'ok': r['ok'], 'conflicts': r['conflicts'], 'resolved': r['resolved'], 'renumbered': r['renumbered'],
+               'stats': r['stats'], 'version': VERSION}, args.report)
     except OSError as e:
         return _fail(args, 'IFCMERGE_IO', f'cannot write {e.filename or args.merged}: {e.strerror or e}')
     return EXIT_MERGED if r['ok'] else EXIT_CONFLICTS

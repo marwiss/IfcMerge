@@ -5,7 +5,7 @@
 //
 // jobs.json: [{name, base, ours, theirs, options}] with paths to the three files and the options of IfcMerge.merge.
 // Written to outdir: <index>.js.ifc with the merged text where there is one, and results.json with, per job,
-// {ok, text (whether a text was written), conflicts, resolved, stats without the timings} or {error}.
+// {ok, text (whether a text was written), conflicts, resolved, renumbered, stats without the timings} or {error}.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -29,7 +29,8 @@ const results = jobs.map((job, i) => {
     if (r.text !== null) fs.writeFileSync(path.join(outDir, i + '.js.ifc'), r.text, 'utf8');
     const stats = Object.assign({}, r.stats);
     delete stats.ms;
-    return { ok: r.ok, text: r.text !== null, conflicts: r.conflicts, resolved: r.resolved, stats };
+    return { ok: r.ok, text: r.text !== null, conflicts: r.conflicts, resolved: r.resolved, renumbered: r.renumbered,
+      stats };
   } catch (e) {
     if (e.code !== 'IFCMERGE_PARSE') throw e;
     return { error: { code: e.code, message: e.message, line: e.line, input: e.input || null } };

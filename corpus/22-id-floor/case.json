@@ -1,0 +1,55 @@
+{
+  "name": "22-id-floor",
+  "description": "The two walls of case 01, merged with the option idFloor: 500: the caller knows that ids up to #500 have been used in earlier versions of the file. Ours is renumbered to #501-#510 instead of #100-#109, so that an id that was once used is not given out again.",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [
+    [
+      77,
+      501
+    ],
+    [
+      78,
+      502
+    ],
+    [
+      79,
+      503
+    ],
+    [
+      80,
+      504
+    ],
+    [
+      81,
+      505
+    ],
+    [
+      82,
+      506
+    ],
+    [
+      83,
+      507
+    ],
+    [
+      84,
+      508
+    ],
+    [
+      85,
+      509
+    ],
+    [
+      86,
+      510
+    ]
+  ],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "ifcmerge has no id floor, so it cannot be run on this case as it is meant."
+  },
+  "options": {
+    "idFloor": 500
+  }
+}

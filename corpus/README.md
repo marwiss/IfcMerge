@@ -7,7 +7,7 @@ One folder per case, from simple to hard. Every folder holds:
 | `base.ifc` | the common ancestor |
 | `ours.ifc` | one descendant (git: the checked-out branch; ifcmerge: "local") |
 | `theirs.ifc` | the other descendant (git: the branch merged in; ifcmerge: "remote") |
-| `case.json` | `name`, `description`, `expected` (`merged` or `conflict`), `conflicts` (the expected list, see `docs/rules.md` 9.1), `ifcmerge` (`agrees`: true, false or null without a reference, and for false the `reason`), and optionally `options` for `IfcMerge.merge` |
+| `case.json` | `name`, `description`, `expected` (`merged` or `conflict`), `conflicts` (the expected list, see `docs/rules.md` 9.1), `renumbered` (the expected pairs of old and new id, see 4.2 and 13), `ifcmerge` (`agrees`: true, false or null without a reference, with the `reason` for false and null), and optionally `options` for `IfcMerge.merge` |
 | `expected.ifc` | our expected result, only where the case merges, in the canonical output form of `docs/rules.md` 10 |
 | `reference.ifc` or `reference.txt` | ifcmerge's result, see below |
 
@@ -46,3 +46,4 @@ adds its results next to ours. Only the outputs go into this repository, never i
 The reference files are kept exactly as ifcmerge wrote them and are never edited; `.gitattributes` keeps their line
 breaks. The decisions taken from them, and the reasons for the deliberate differences, are in `docs/rules.md`
 section 12. Case 21 was added after the first reference run and got its reference in a second run, the same way.
+Case 22 has no reference: it needs an option that ifcmerge does not have.

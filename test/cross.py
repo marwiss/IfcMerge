@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT / 'python'))
 import ifcmerge_py as M  # noqa: E402
 
 OPTIONS = {'renumber': 'renumber', 'setMerge': 'set_merge', 'resolveOwnerHistory': 'resolve_owner_history',
-           'partial': 'partial'}
+           'partial': 'partial', 'idFloor': 'id_floor'}
 
 # ---------------------------------------------------------------------------------------------------- records
 
@@ -269,6 +269,8 @@ def random_case(rng, bases):
         options['setMerge'] = False
     if rng.random() < 0.15:
         options['resolveOwnerHistory'] = False
+    if rng.random() < 0.2:
+        options['idFloor'] = rng.choice([0, 1, top - 1, top + 2, top + 1000, 10 ** 12])
     return texts, options
 
 
@@ -283,7 +285,7 @@ def python_result(job):
     stats = dict(r['stats'])
     del stats['ms']
     return {'ok': r['ok'], 'text': r['text'] is not None, 'conflicts': r['conflicts'], 'resolved': r['resolved'],
-            'stats': stats}, r['text']
+            'renumbered': r['renumbered'], 'stats': stats}, r['text']
 
 
 def main() -> int:
@@ -299,7 +301,8 @@ def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix='ifcmerge-cross-'))
     try:
         jobs = []
-        variants = [{}, {'partial': True}, {'renumber': 'theirs'}, {'setMerge': False}, {'resolveOwnerHistory': False}]
+        variants = [{}, {'partial': True}, {'renumber': 'theirs'}, {'setMerge': False}, {'resolveOwnerHistory': False},
+                    {'idFloor': 1000}]
         folders = sorted(d for d in CORPUS.iterdir() if (d / 'case.json').exists())
         for d in folders:
             paths = {k: str(d / (k + '.ifc')) for k in ('base', 'ours', 'theirs')}

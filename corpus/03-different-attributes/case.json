@@ -3,6 +3,7 @@
   "description": "Ours renames wall #39; theirs sets its description and tag. Different attributes of one entity merge.",
   "expected": "merged",
   "conflicts": [],
+  "renumbered": [],
   "ifcmerge": {
     "agrees": true
   }

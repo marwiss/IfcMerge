@@ -107,11 +107,15 @@ function text(m, eol = '\n') {
 const conflict = (kind, id, entity, attribute, base, ours, theirs, ref = null, section = 'data') =>
   ({ kind, section, id, entity, attribute, ref, base, ours, theirs });
 
+/** The renumbering of the ids from .. to, to first and upwards, as the pairs [old id, new id]. */
+const pairs = (from, to, first) => Array.from({ length: to - from + 1 }, (_, i) => [from + i, first + i]);
+
 const cases = [];
 const add = (c) => cases.push(c);
 
 add({
   name: '01-add-wall-each-side',
+  renumbered: pairs(77, 86, 100),
   description: 'Each side adds a wall to the storey, ours at #77-#86 and theirs at #90-#99. The ids do not collide, but both sides added entities, so ours is renumbered to #100-#109. Both add their wall to the same containment relationship, whose RelatedElements merge as a set, written in text order.',
   build(base) {
     const ours = clone(base), theirs = clone(base), exp = clone(base);
@@ -128,6 +132,7 @@ add({
 
 add({
   name: '02-add-pset-each-side',
+  renumbered: pairs(77, 79, 80),
   description: 'Each side adds a property set (property, set, relationship) to a different wall, with the same new ids #77-#79. Ours is renumbered to #80-#82 and its references are rewritten.',
   build(base) {
     const ours = clone(base), theirs = clone(base), exp = clone(base);
@@ -230,6 +235,7 @@ add({
 
 add({
   name: '09-renumber-references',
+  renumbered: pairs(77, 86, 86),
   description: 'Ours adds wall 4 (#77-#86) to the storey and to the wall property set; theirs adds a space with a property set and a shelf (#77-#85), adding the shelf to the same storey. Ours is renumbered to #86-#95 in one pass (old #86 becomes #95 while old #77 becomes #86), references are rewritten in added and changed records but not inside strings, and the storey containment merges as a set.',
   build(base) {
     const ours = clone(base), theirs = clone(base), exp = clone(base);
@@ -388,6 +394,7 @@ add({
 
 add({
   name: '18-placement-conflict',
+  renumbered: pairs(77, 78, 79),
   description: 'Both sides move wall 2 by giving its local placement #42 a new axis placement (each adds #77-#78). Ours is renumbered to #79-#80, and #42 attribute 1 is a conflict. The report shows each file\'s own ids, so both sides read #78.',
   build(base) {
     const ours = clone(base), theirs = clone(base);
@@ -403,6 +410,7 @@ add({
 
 add({
   name: '19-owner-history-conflict',
+  renumbered: pairs(77, 77, 78),
   description: 'Both sides edit wall 2 and point it at a new owner history of their own (#77 on each side); ours renames it, theirs sets its description. The name and description merge; the owner history (attribute 1) is resolved to theirs, the side that keeps its ids, and ours\' owner history stays in the file as #78.',
   build(base) {
     const ours = clone(base), theirs = clone(base), exp = clone(base);
@@ -448,6 +456,24 @@ add({
   }
 });
 
+add({
+  name: '22-id-floor',
+  description: 'The two walls of case 01, merged with the option idFloor: 500: the caller knows that ids up to #500 have been used in earlier versions of the file. Ours is renumbered to #501-#510 instead of #100-#109, so that an id that was once used is not given out again.',
+  options: { idFloor: 500 },
+  renumbered: pairs(77, 86, 501),
+  build(base) {
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    wall(ours.e, 77, 20, 'Wall 4', 0, 9000);
+    setAttr(ours, 60, 4, '(#39,#49,#59,#86)');
+    wall(theirs.e, 90, 21, 'Wall 5', 4000, 0);
+    setAttr(theirs, 60, 4, '(#39,#49,#59,#99)');
+    wall(exp.e, 501, 20, 'Wall 4', 0, 9000);
+    wall(exp.e, 90, 21, 'Wall 5', 4000, 0);
+    setAttr(exp, 60, 4, '(#39,#49,#510,#59,#99)');
+    return { ours, theirs, expected: exp };
+  }
+});
+
 // What ifcmerge does with each case, as its reference results show (corpus/README.md), and why we differ where we do.
 const IFCMERGE = {
   '09-renumber-references': 'ifcmerge also rewrites #77 inside a string (\'Next to #77\' becomes \'Next to #86\'). Strings are data and are never rewritten (rules 4.3).',
@@ -457,8 +483,10 @@ const IFCMERGE = {
   '20-identical-additions': 'ifcmerge renumbers ours\' identical copy and writes the property set twice, with the same GlobalIds. An addition made identically on both sides is written once (rules 4.2).',
   '21-type-change-one-side': 'ifcmerge fails on every class change, also one that only one side made (class_changed). A change that only one side made is taken, whatever it changes (rules 5.1).'
 };
-// Cases that ifcmerge has not been run on yet.
-const NO_REFERENCE = new Set([]);
+// Cases without a reference result from ifcmerge, and why.
+const NO_REFERENCE = {
+  '22-id-floor': 'ifcmerge has no id floor, so it cannot be run on this case as it is meant.'
+};
 
 fs.mkdirSync(OUT, { recursive: true });
 for (const c of cases) {
@@ -470,10 +498,11 @@ for (const c of cases) {
   fs.writeFileSync(path.join(dir, 'ours.ifc'), r.oursText || text(r.ours));
   fs.writeFileSync(path.join(dir, 'theirs.ifc'), r.theirsText || text(r.theirs));
   const merged = !!r.expected;
-  const ifcmerge = NO_REFERENCE.has(c.name) ? { agrees: null, reason: 'No reference result yet.' }
+  const ifcmerge = NO_REFERENCE[c.name] ? { agrees: null, reason: NO_REFERENCE[c.name] }
     : IFCMERGE[c.name] ? { agrees: false, reason: IFCMERGE[c.name] } : { agrees: true };
   const info = { name: c.name, description: c.description, expected: merged ? 'merged' : 'conflict',
-    conflicts: merged ? [] : r.conflicts, ifcmerge };
+    conflicts: merged ? [] : r.conflicts, renumbered: c.renumbered || [], ifcmerge };
+  if (c.options) info.options = c.options;
   fs.writeFileSync(path.join(dir, 'case.json'), JSON.stringify(info, null, 2) + '\n');
   const expPath = path.join(dir, 'expected.ifc');
   if (merged) fs.writeFileSync(expPath, text(r.expected));

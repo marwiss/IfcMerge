@@ -646,11 +646,13 @@ def serialize(model, eol=None):
 # ------------------------------------------------------------------------------------------------ merge
 
 def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True, resolve_owner_history: bool = True,
-          partial: bool = False) -> dict:
+          partial: bool = False, id_floor: int = 0) -> dict:
     """Three-way merge of base, ours and theirs (rules 3-10); each is STEP text (bytes or str) or a parsed model.
+    New ids are given out above id_floor (rules 4.2).
 
-    Returns {'ok', 'text', 'conflicts', 'resolved', 'stats'} like src/ifcmerge.js; text is bytes, or str when base was
-    given as str, and None when the merge fails (unless partial).
+    Returns {'ok', 'text', 'conflicts', 'resolved', 'renumbered', 'stats'} like src/ifcmerge.js; text is bytes, or str
+    when base was given as str, and None when the merge fails (unless partial); renumbered is the list of pairs
+    [old id, new id], in ascending order.
     """
     t0 = time.perf_counter()
     B, O, T = parse_input(base, 'base'), parse_input(ours, 'ours'), parse_input(theirs, 'theirs')
@@ -749,14 +751,16 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
         if index_of(SR, SK.ids[j]) < 0:
             own_k += 1
     map_ = None
+    top_id = max(B.max_id, O.max_id, T.max_id)
     if collision or (own_r > 0 and own_k > 0):
         # With a collision every addition of the renumbered side moves; otherwise all but the shared ones (rules 4.2).
         map_ = {}
         moving = sorted(SR.ids[j] for j in added_r if collision or index_of(SK, SR.ids[j]) < 0)
-        nxt = max(B.max_id, SK.max_id) + 1
+        nxt = max(B.max_id, SK.max_id, int(id_floor)) + 1
         for id_ in moving:
             map_[id_] = nxt
             nxt += 1
+        top_id = nxt - 1
 
     def moved(id_):
         return map_ is not None and id_ in map_
@@ -984,12 +988,13 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
     t3 = time.perf_counter()
     return {
         'ok': ok, 'text': text, 'conflicts': conflicts, 'resolved': resolved,
+        'renumbered': [] if map_ is None else [[a, b] for a, b in map_.items()],
         'stats': {
             'base': {'entities': n_b}, 'ours': side['ours'], 'theirs': side['theirs'],
             'renumbered': 0 if map_ is None else len(map_),
             'renumberedSide': None if map_ is None else ('ours' if renumber_ours else 'theirs'),
-            'merged': {'entities': kept + len(adds)}, 'attributeMerges': counts['attributeMerges'],
-            'setMerges': counts['setMerges'], 'conflicts': len(conflicts), 'resolved': len(resolved),
+            'merged': {'entities': kept + len(adds)}, 'maxId': top_id,
+            'attributeMerges': counts['attributeMerges'], 'setMerges': counts['setMerges'], 'conflicts': len(conflicts), 'resolved': len(resolved),
             'ms': {'parse': round((t1 - t0) * 1000), 'merge': round((t2 - t1) * 1000),
                    'serialize': round((t3 - t2) * 1000)},
         },

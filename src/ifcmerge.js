@@ -645,10 +645,10 @@
    * @param {string|Model} oursIn
    * @param {string|Model} theirsIn
    * @param {{renumber?: 'ours'|'theirs', setMerge?: boolean, resolveOwnerHistory?: boolean, partial?: boolean,
-   *   chunks?: boolean}} [options] chunks: return the output as `chunks`, an array of strings (for a Blob or a stream),
-   *   and `text` as null
+   *   idFloor?: number, chunks?: boolean}} [options] idFloor: new ids are given out above this id (rules 4.2);
+   *   chunks: return the output as `chunks`, an array of strings (for a Blob or a stream), and `text` as null
    * @returns {{ok: boolean, text: string|null, chunks?: string[]|null, conflicts: Conflict[], resolved: Conflict[],
-   *   stats: object}}
+   *   renumbered: number[][], stats: object}} renumbered: the pairs [old id, new id], in ascending order
    */
   function merge(baseIn, oursIn, theirsIn, options) {
     const opt = options || {};
@@ -657,6 +657,7 @@
     const t1 = now();
     const setMerge = opt.setMerge !== false, partial = opt.partial === true, renumberOurs = opt.renumber !== 'theirs';
     const resolveOwnerHistory = opt.resolveOwnerHistory !== false;
+    const idFloor = opt.idFloor > 0 ? Math.floor(opt.idFloor) : 0;
     const SB = B.store, SO = O.store, ST = T.store;
     const SR = renumberOurs ? SO : ST, SK = renumberOurs ? ST : SO;
     const conflicts = [], conflictIds = new Set(), resolved = [], conflictRecords = [];
@@ -732,13 +733,14 @@
       else if (recAt(SK, k) !== recAt(SR, j)) collision = true;
     }
     for (const j of addedK) if (indexOf(SR, SK.ids[j]) < 0) ownK++;
-    let map = null;
+    let map = null, topId = Math.max(SB.maxId, SO.maxId, ST.maxId);
     if (collision || (ownR > 0 && ownK > 0)) {
       // With a collision every addition of the renumbered side moves; otherwise all but the shared ones (rules 4.2).
       map = new Map();
       const ids = Float64Array.from(addedR.filter((j) => collision || indexOf(SK, SR.ids[j]) < 0), (j) => SR.ids[j]).sort();
-      let next = Math.max(SB.maxId, SK.maxId) + 1;
+      let next = Math.max(SB.maxId, SK.maxId, idFloor) + 1;
       for (const id of ids) map.set(id, next++);
+      topId = next - 1;
     }
     const moved = (id) => map !== null && map.has(id);
 
@@ -885,11 +887,11 @@
     const text = chunks === null || opt.chunks ? null : chunks.join('');
     const t3 = now();
     const result = {
-      ok, text, conflicts, resolved,
+      ok, text, conflicts, resolved, renumbered: map === null ? [] : Array.from(map),
       stats: {
         base: { entities: nB }, ours: side.ours, theirs: side.theirs,
         renumbered: map === null ? 0 : map.size, renumberedSide: map === null ? null : (renumberOurs ? 'ours' : 'theirs'),
-        merged: { entities: kept + adds.length }, attributeMerges: counts.attributeMerges, setMerges: counts.setMerges,
+        merged: { entities: kept + adds.length }, maxId: topId, attributeMerges: counts.attributeMerges, setMerges: counts.setMerges,
         conflicts: conflicts.length, resolved: resolved.length,
         ms: { parse: Math.round(t1 - t0), merge: Math.round(t2 - t1), serialize: Math.round(t3 - t2) }
       }

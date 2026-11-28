@@ -3,6 +3,7 @@
   "description": "Ours removes the property FireRating (#71) from Pset_WallCommon and deletes it; theirs adds a property #77 to the same set. The set keeps #70, loses #71 and gains #77.",
   "expected": "merged",
   "conflicts": [],
+  "renumbered": [],
   "ifcmerge": {
     "agrees": true
   }

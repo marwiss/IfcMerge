@@ -3,6 +3,7 @@
   "description": "Ours changes the type of wall #59 to IFCWALLSTANDARDCASE and theirs leaves it alone (theirs renames wall #49). A change on one side only is taken, also a type change.",
   "expected": "merged",
   "conflicts": [],
+  "renumbered": [],
   "ifcmerge": {
     "agrees": false,
     "reason": "ifcmerge fails on every class change, also one that only one side made (class_changed). A change that only one side made is taken, whatever it changes (rules 5.1)."

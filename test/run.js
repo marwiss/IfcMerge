@@ -82,6 +82,11 @@ function runCase(dir) {
     }
   }
 
+  // The renumbering, and the largest id: of the three files and of the new ids.
+  check('renumbered as in case.json', json(r.renumbered) === json(info.renumbered), json(r.renumbered));
+  const top = Math.max(M.parse(base).maxId, M.parse(ours).maxId, M.parse(theirs).maxId, ...r.renumbered.map((p) => p[1]));
+  check('stats.maxId', r.stats.maxId === top && r.stats.renumbered === r.renumbered.length, String(r.stats.maxId));
+
   // Determinism.
   const again = M.merge(base, ours, theirs, info.options);
   check('deterministic', again.text === r.text && json(again.conflicts) === json(r.conflicts));
@@ -176,7 +181,7 @@ function compareWithIfcmerge(dir, info, r, eol) {
   }
   if (agrees === null) {
     tally.none.push(info.name);
-    console.log('  ifcmerge: no reference result yet');
+    console.log('  ifcmerge: no reference result' + (declared.reason ? ' (' + declared.reason + ')' : ''));
     return;
   }
   (agrees ? tally.agrees : tally.differs).push(info.name);
