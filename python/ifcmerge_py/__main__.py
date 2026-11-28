@@ -1,0 +1,108 @@
+"""
+The command line of IfcMerge for Python:
+
+    python -m ifcmerge_py [options] base.ifc ours.ifc theirs.ifc merged.ifc
+
+Exit code 0: merged, and merged.ifc is written. Exit code 1: conflicts; merged.ifc is left alone (with --partial it is
+written with every conflict resolved to base). Exit code 2: an input does not read, or the command is used wrongly.
+The report goes to standard output, or to the file given with --report, as JSON:
+
+    {"ok": true|false, "conflicts": [...], "resolved": [...], "stats": {...}, "version": "..."}
+    {"ok": false, "error": {"code": "...", "input": "base"|"ours"|"theirs"|null, "line": n|null, "message": "..."}}
+
+The arguments have the order of a git merge driver (%O %A %B, with the result written over %A when merged.ifc names the
+same file as ours.ifc): every input is read before anything is written, and the file is replaced in one step.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import tempfile
+
+from .core import VERSION, ParseError, merge
+
+EXIT_MERGED, EXIT_CONFLICTS, EXIT_ERROR = 0, 1, 2
+
+
+def _arguments(argv):
+    p = argparse.ArgumentParser(prog='python -m ifcmerge_py', description='Three-way merge of IFC STEP files.',
+                                epilog='Exit code 0: merged; 1: conflicts; 2: invalid input or usage.')
+    p.add_argument('base', help='the common ancestor')
+    p.add_argument('ours', help='one descendant; its added entities get new ids when both sides added entities')
+    p.add_argument('theirs', help='the other descendant; it keeps its ids')
+    p.add_argument('merged', help='the file to write; it may be the same file as ours')
+    p.add_argument('--renumber', choices=('ours', 'theirs'), default='ours',
+                   help='the side whose added entities get new ids (default: ours)')
+    p.add_argument('--no-set-merge', action='store_true', help='treat sets of references as plain values')
+    p.add_argument('--no-resolve-owner-history', action='store_true',
+                   help='report differing owner histories as conflicts instead of resolving them')
+    p.add_argument('--partial', action='store_true',
+                   help='write the merged file also when there are conflicts, each resolved to base (exit code 1)')
+    p.add_argument('--report', metavar='FILE', help='write the JSON report to FILE instead of standard output')
+    p.add_argument('--version', action='version', version=VERSION)
+    return p.parse_args(argv)
+
+
+def _write_atomically(path: str, data: bytes) -> None:
+    """Writes the file beside its target and moves it into place, so that a reader never sees half a file."""
+    folder = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(prefix='.ifcmerge-', suffix='.tmp', dir=folder)
+    try:
+        with os.fdopen(fd, 'wb') as f:
+            f.write(data)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _emit(report: dict, target) -> None:
+    text = json.dumps(report, ensure_ascii=True, indent=2) + '\n'
+    if target:
+        _write_atomically(target, text.encode('ascii'))
+    else:
+        sys.stdout.write(text)
+
+
+def _fail(args, code: str, message: str, input_=None, line=None) -> int:
+    print(f'ifcmerge_py: {message}', file=sys.stderr)
+    try:
+        _emit({'ok': False, 'error': {'code': code, 'input': input_, 'line': line, 'message': message}}, args.report)
+    except OSError as e:
+        print(f'ifcmerge_py: cannot write the report: {e}', file=sys.stderr)
+    return EXIT_ERROR
+
+
+def main(argv=None) -> int:
+    args = _arguments(argv)
+    texts = {}
+    for name in ('base', 'ours', 'theirs'):
+        try:
+            with open(getattr(args, name), 'rb') as f:
+                texts[name] = f.read()
+        except OSError as e:
+            return _fail(args, 'IFCMERGE_IO', f'{name}: cannot read {getattr(args, name)}: {e.strerror or e}', name)
+    try:
+        r = merge(texts['base'], texts['ours'], texts['theirs'], renumber=args.renumber,
+                  set_merge=not args.no_set_merge, resolve_owner_history=not args.no_resolve_owner_history,
+                  partial=args.partial)
+    except ParseError as e:
+        return _fail(args, e.code, str(e), e.input, e.line)
+    del texts
+    try:
+        if r['text'] is not None:
+            _write_atomically(args.merged, r['text'])
+        _emit({'ok': r['ok'], 'conflicts': r['conflicts'], 'resolved': r['resolved'], 'stats': r['stats'],
+               'version': VERSION}, args.report)
+    except OSError as e:
+        return _fail(args, 'IFCMERGE_IO', f'cannot write {e.filename or args.merged}: {e.strerror or e}')
+    return EXIT_MERGED if r['ok'] else EXIT_CONFLICTS
+
+
+if __name__ == '__main__':
+    sys.exit(main())
