@@ -1,0 +1,6 @@
+{
+  "name": "04-same-change-equal",
+  "description": "Both sides rename wall #49 to the same name; theirs also changes a property value. Identical changes are not conflicts.",
+  "expected": "merged",
+  "conflicts": []
+}

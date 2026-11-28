@@ -1,0 +1,18 @@
+{
+  "name": "15-ordered-list-conflict",
+  "description": "Both sides change the coordinates of point #33, ours the second item and theirs the first. A list is one value, so this is a conflict on attribute 0.",
+  "expected": "conflict",
+  "conflicts": [
+    {
+      "kind": "attribute",
+      "section": "data",
+      "id": 33,
+      "entity": "IFCCARTESIANPOINT",
+      "attribute": 0,
+      "ref": null,
+      "base": "(2000.,100.)",
+      "ours": "(2000.,150.)",
+      "theirs": "(2100.,100.)"
+    }
+  ]
+}

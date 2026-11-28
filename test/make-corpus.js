@@ -1,0 +1,447 @@
+// Writes the corpus: one folder per case under corpus/, with base.ifc, ours.ifc, theirs.ifc, case.json and, for cases
+// that merge, expected.ifc. The expected results are stated by hand per case below; nothing here calls src/.
+// Run with: node test/make-corpus.js
+'use strict';
+const fs = require('fs');
+const path = require('path');
+
+const OUT = path.join(__dirname, '..', 'corpus');
+const guid = (n) => '1MergeCorpusGuid' + String(n).padStart(6, '0');
+
+const HEADER = [
+  "FILE_DESCRIPTION(('ViewDefinition [DesignTransferView]'),'2;1')",
+  "FILE_NAME('model.ifc','2026-11-01T10:00:00',('Author'),('Organisation'),'IfcMerge corpus','IfcMerge corpus 0.1','')",
+  "FILE_SCHEMA(('IFC4'))"
+];
+
+/** Ten records for a straight wall at w .. w+9; the wall itself is w+9. */
+function wall(e, w, g, name, x, y, desc = '$') {
+  e.set(w, `IFCCARTESIANPOINT((${x}.,${y}.,0.))`);
+  e.set(w + 1, `IFCAXIS2PLACEMENT3D(#${w},#12,#13)`);
+  e.set(w + 2, `IFCLOCALPLACEMENT(#24,#${w + 1})`);
+  e.set(w + 3, 'IFCCARTESIANPOINT((2000.,100.))');
+  e.set(w + 4, `IFCAXIS2PLACEMENT2D(#${w + 3},$)`);
+  e.set(w + 5, `IFCRECTANGLEPROFILEDEF(.AREA.,$,#${w + 4},4000.,200.)`);
+  e.set(w + 6, `IFCEXTRUDEDAREASOLID(#${w + 5},#14,#12,2500.)`);
+  e.set(w + 7, `IFCSHAPEREPRESENTATION(#16,'Body','SweptSolid',(#${w + 6}))`);
+  e.set(w + 8, `IFCPRODUCTDEFINITIONSHAPE($,$,(#${w + 7}))`);
+  e.set(w + 9, `IFCWALL('${guid(g)}',#5,'${name}',${desc},$,#${w + 2},#${w + 8},$,.STANDARD.)`);
+}
+
+/** The base model: a project with units, a site, a building, a storey, three walls, a space and two property sets. */
+function baseModel() {
+  const e = new Map();
+  e.set(1, "IFCPERSON($,'Author',$,$,$,$,$,$)");
+  e.set(2, "IFCORGANIZATION($,'Organisation',$,$,$)");
+  e.set(3, 'IFCPERSONANDORGANIZATION(#1,#2,$)');
+  e.set(4, "IFCAPPLICATION(#2,'0.1','IfcMerge corpus','IMC')");
+  e.set(5, 'IFCOWNERHISTORY(#3,#4,$,.ADDED.,$,$,$,1793527200)');
+  e.set(6, 'IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.)');
+  e.set(7, 'IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.)');
+  e.set(8, 'IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.)');
+  e.set(9, 'IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.)');
+  e.set(10, 'IFCUNITASSIGNMENT((#6,#7,#8,#9))');
+  e.set(11, 'IFCCARTESIANPOINT((0.,0.,0.))');
+  e.set(12, 'IFCDIRECTION((0.,0.,1.))');
+  e.set(13, 'IFCDIRECTION((1.,0.,0.))');
+  e.set(14, 'IFCAXIS2PLACEMENT3D(#11,#12,#13)');
+  e.set(15, "IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#14,$)");
+  e.set(16, "IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,#15,$,.MODEL_VIEW.,$)");
+  e.set(17, `IFCPROJECT('${guid(1)}',#5,'Corpus project',$,$,$,$,(#15),#10)`);
+  e.set(20, 'IFCLOCALPLACEMENT($,#14)');
+  e.set(21, `IFCSITE('${guid(2)}',#5,'Site',$,$,#20,$,$,.ELEMENT.,$,$,$,$,$)`);
+  e.set(22, 'IFCLOCALPLACEMENT(#20,#14)');
+  e.set(23, `IFCBUILDING('${guid(3)}',#5,'Building',$,$,#22,$,$,.ELEMENT.,$,$,$)`);
+  e.set(24, 'IFCLOCALPLACEMENT(#22,#14)');
+  e.set(25, `IFCBUILDINGSTOREY('${guid(4)}',#5,'Ground floor',$,$,#24,$,$,.ELEMENT.,0.)`);
+  e.set(26, `IFCRELAGGREGATES('${guid(5)}',#5,$,$,#17,(#21))`);
+  e.set(27, `IFCRELAGGREGATES('${guid(6)}',#5,$,$,#21,(#23))`);
+  e.set(28, `IFCRELAGGREGATES('${guid(7)}',#5,$,$,#23,(#25))`);
+  wall(e, 30, 8, 'Wall 1', 0, 0);
+  wall(e, 40, 9, 'Wall 2', 0, 3000);
+  wall(e, 50, 10, 'Wall 3', 0, 6000);
+  e.set(60, `IFCRELCONTAINEDINSPATIALSTRUCTURE('${guid(11)}',#5,$,$,(#39,#49,#59),#25)`);
+  e.set(61, 'IFCLOCALPLACEMENT(#24,#14)');
+  e.set(62, `IFCSPACE('${guid(12)}',#5,'101',$,$,#61,$,'Office',.ELEMENT.,.INTERNAL.,$)`);
+  e.set(63, `IFCRELAGGREGATES('${guid(13)}',#5,$,$,#25,(#62))`);
+  e.set(70, "IFCPROPERTYSINGLEVALUE('IsExternal',$,IFCBOOLEAN(.T.),$)");
+  e.set(71, "IFCPROPERTYSINGLEVALUE('FireRating',$,IFCLABEL('EI 60'),$)");
+  e.set(72, `IFCPROPERTYSET('${guid(14)}',#5,'Pset_WallCommon',$,(#70,#71))`);
+  e.set(73, `IFCRELDEFINESBYPROPERTIES('${guid(15)}',#5,$,$,(#39),#72)`);
+  e.set(74, "IFCPROPERTYSINGLEVALUE('Reference',$,IFCIDENTIFIER('S1'),$)");
+  e.set(75, `IFCPROPERTYSET('${guid(16)}',#5,'Pset_SpaceCommon',$,(#74))`);
+  e.set(76, `IFCRELDEFINESBYPROPERTIES('${guid(17)}',#5,$,$,(#62),#75)`);
+  return { header: HEADER.slice(), e };
+}
+
+const clone = (m) => ({ header: m.header.slice(), e: new Map(m.e) });
+const del = (m, from, to) => { for (let id = from; id <= (to || from); id++) m.e.delete(id); };
+
+/** Replaces attribute i of record id (top-level split; enough for the records used here). */
+function setAttr(m, id, i, value) {
+  const rec = m.e.get(id);
+  const p = rec.indexOf('(');
+  const attrs = [];
+  let depth = 0, start = p + 1, inStr = false;
+  for (let j = p + 1; j < rec.length - 1; j++) {
+    const c = rec[j];
+    if (inStr) { if (c === "'") { if (rec[j + 1] === "'") j++; else inStr = false; } continue; }
+    if (c === "'") inStr = true;
+    else if (c === '(') depth++;
+    else if (c === ')') depth--;
+    else if (c === ',' && depth === 0) { attrs.push(rec.slice(start, j)); start = j + 1; }
+  }
+  attrs.push(rec.slice(start, rec.length - 1));
+  attrs[i] = value;
+  m.e.set(id, rec.slice(0, p) + '(' + attrs.join(',') + ')');
+}
+
+/** Canonical STEP text, entities in ascending id order. */
+function text(m, eol = '\n') {
+  const ids = Array.from(m.e.keys()).sort((a, b) => a - b);
+  const lines = ['ISO-10303-21;', 'HEADER;', ...m.header.map((h) => h + ';'), 'ENDSEC;', 'DATA;',
+    ...ids.map((id) => `#${id}=${m.e.get(id)};`), 'ENDSEC;', 'END-ISO-10303-21;', ''];
+  return lines.join(eol);
+}
+
+const conflict = (kind, id, entity, attribute, base, ours, theirs, ref = null, section = 'data') =>
+  ({ kind, section, id, entity, attribute, ref, base, ours, theirs });
+
+const cases = [];
+const add = (c) => cases.push(c);
+
+add({
+  name: '01-add-wall-each-side',
+  description: 'Each side adds a wall to the storey; the added ids do not collide, so nothing is renumbered. Both add their wall to the same containment relationship, whose RelatedElements are merged as a set.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    wall(ours.e, 77, 20, 'Wall 4', 0, 9000);
+    setAttr(ours, 60, 4, '(#39,#49,#59,#86)');
+    wall(theirs.e, 90, 21, 'Wall 5', 4000, 0);
+    setAttr(theirs, 60, 4, '(#39,#49,#59,#99)');
+    wall(exp.e, 77, 20, 'Wall 4', 0, 9000);
+    wall(exp.e, 90, 21, 'Wall 5', 4000, 0);
+    setAttr(exp, 60, 4, '(#39,#49,#59,#86,#99)');
+    return { ours, theirs, expected: exp };
+  }
+});
+
+add({
+  name: '02-add-pset-each-side',
+  description: 'Each side adds a property set (property, set, relationship) to a different wall, with the same new ids #77-#79. Ours is renumbered to #80-#82 and its references are rewritten.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    ours.e.set(77, "IFCPROPERTYSINGLEVALUE('LoadBearing',$,IFCBOOLEAN(.F.),$)");
+    ours.e.set(78, `IFCPROPERTYSET('${guid(22)}',#5,'Pset_WallCommon',$,(#77))`);
+    ours.e.set(79, `IFCRELDEFINESBYPROPERTIES('${guid(23)}',#5,$,$,(#49),#78)`);
+    theirs.e.set(77, "IFCPROPERTYSINGLEVALUE('AcousticRating',$,IFCLABEL('R 44 dB'),$)");
+    theirs.e.set(78, `IFCPROPERTYSET('${guid(24)}',#5,'Pset_WallCommon',$,(#77))`);
+    theirs.e.set(79, `IFCRELDEFINESBYPROPERTIES('${guid(25)}',#5,$,$,(#59),#78)`);
+    for (const id of [77, 78, 79]) exp.e.set(id, theirs.e.get(id));
+    exp.e.set(80, "IFCPROPERTYSINGLEVALUE('LoadBearing',$,IFCBOOLEAN(.F.),$)");
+    exp.e.set(81, `IFCPROPERTYSET('${guid(22)}',#5,'Pset_WallCommon',$,(#80))`);
+    exp.e.set(82, `IFCRELDEFINESBYPROPERTIES('${guid(23)}',#5,$,$,(#49),#81)`);
+    return { ours, theirs, expected: exp };
+  }
+});
+
+add({
+  name: '03-different-attributes',
+  description: 'Ours renames wall #39; theirs sets its description and tag. Different attributes of one entity merge.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    setAttr(ours, 39, 2, "'Wall 1 (north)'");
+    setAttr(theirs, 39, 3, "'Load-bearing'");
+    setAttr(theirs, 39, 7, "'W-01'");
+    setAttr(exp, 39, 2, "'Wall 1 (north)'");
+    setAttr(exp, 39, 3, "'Load-bearing'");
+    setAttr(exp, 39, 7, "'W-01'");
+    return { ours, theirs, expected: exp };
+  }
+});
+
+add({
+  name: '04-same-change-equal',
+  description: 'Both sides rename wall #49 to the same name; theirs also changes a property value. Identical changes are not conflicts.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    setAttr(ours, 49, 2, "'Partition'");
+    setAttr(theirs, 49, 2, "'Partition'");
+    setAttr(theirs, 71, 2, "IFCLABEL('EI 90')");
+    setAttr(exp, 49, 2, "'Partition'");
+    setAttr(exp, 71, 2, "IFCLABEL('EI 90')");
+    return { ours, theirs, expected: exp };
+  }
+});
+
+add({
+  name: '05-same-attribute-conflict',
+  description: 'Both sides rename wall #59, to different names: a conflict on attribute 2.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base);
+    setAttr(ours, 59, 2, "'Wall 3 north'");
+    setAttr(theirs, 59, 2, "'Wall 3 south'");
+    return { ours, theirs, conflicts: [conflict('attribute', 59, 'IFCWALL', 2, "'Wall 3'", "'Wall 3 north'", "'Wall 3 south'")] };
+  }
+});
+
+add({
+  name: '06-delete-vs-unchanged',
+  description: 'Ours deletes wall 3 (#50-#59) and removes it from the storey; theirs leaves it alone and renames the space. The wall is deleted.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    del(ours, 50, 59);
+    setAttr(ours, 60, 4, '(#39,#49)');
+    setAttr(theirs, 62, 7, "'Meeting room'");
+    del(exp, 50, 59);
+    setAttr(exp, 60, 4, '(#39,#49)');
+    setAttr(exp, 62, 7, "'Meeting room'");
+    return { ours, theirs, expected: exp };
+  }
+});
+
+add({
+  name: '07-delete-vs-change',
+  description: 'Ours deletes wall 3 (#50-#59); theirs renames it. Deleted on one side and changed on the other is a conflict.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base);
+    del(ours, 50, 59);
+    setAttr(ours, 60, 4, '(#39,#49)');
+    setAttr(theirs, 59, 2, "'Wall 3 renamed'");
+    return { ours, theirs, conflicts: [conflict('delete-modify', 59, 'IFCWALL', null, base.e.get(59), null, theirs.e.get(59))] };
+  }
+});
+
+add({
+  name: '08-reference-to-deleted',
+  description: 'Ours deletes wall 2 (#40-#49); theirs adds a property set for it (#77-#79). The new relationship refers to a deleted entity: a conflict.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base);
+    del(ours, 40, 49);
+    setAttr(ours, 60, 4, '(#39,#59)');
+    theirs.e.set(77, "IFCPROPERTYSINGLEVALUE('ThermalTransmittance',$,IFCTHERMALTRANSMITTANCEMEASURE(0.18),$)");
+    theirs.e.set(78, `IFCPROPERTYSET('${guid(26)}',#5,'Pset_WallCommon',$,(#77))`);
+    theirs.e.set(79, `IFCRELDEFINESBYPROPERTIES('${guid(27)}',#5,$,$,(#49),#78)`);
+    return { ours, theirs, conflicts: [conflict('reference-to-deleted', 79, 'IFCRELDEFINESBYPROPERTIES', 4, null, null, '(#49)', 49)] };
+  }
+});
+
+add({
+  name: '09-renumber-references',
+  description: 'Ours adds wall 4 (#77-#86) to the storey and to the wall property set; theirs adds a space with a property set and a shelf (#77-#85), adding the shelf to the same storey. Ours is renumbered to #86-#95 in one pass (old #86 becomes #95 while old #77 becomes #86), references are rewritten in added and changed records but not inside strings, and the storey containment merges as a set.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    wall(ours.e, 77, 28, 'Wall 4', 0, 9000, "'Next to #77'");
+    setAttr(ours, 60, 4, '(#39,#49,#59,#86)');
+    setAttr(ours, 73, 4, '(#39,#86)');
+    const space = (m) => {
+      m.e.set(77, 'IFCCARTESIANPOINT((5000.,0.,0.))');
+      m.e.set(78, 'IFCAXIS2PLACEMENT3D(#77,#12,#13)');
+      m.e.set(79, 'IFCLOCALPLACEMENT(#24,#78)');
+      m.e.set(80, `IFCSPACE('${guid(29)}',#5,'102',$,$,#79,$,'Storage',.ELEMENT.,.INTERNAL.,$)`);
+      m.e.set(81, "IFCPROPERTYSINGLEVALUE('Reference',$,IFCIDENTIFIER('S2'),$)");
+      m.e.set(82, `IFCPROPERTYSET('${guid(30)}',#5,'Pset_SpaceCommon',$,(#81))`);
+      m.e.set(83, `IFCRELDEFINESBYPROPERTIES('${guid(31)}',#5,$,$,(#80),#82)`);
+      m.e.set(84, 'IFCLOCALPLACEMENT(#79,#14)');
+      m.e.set(85, `IFCFURNITURE('${guid(32)}',#5,'Shelf',$,$,#84,$,$,.SHELF.)`);
+    };
+    space(theirs);
+    setAttr(theirs, 63, 5, '(#62,#80)');
+    setAttr(theirs, 60, 4, '(#39,#49,#59,#85)');
+    space(exp);
+    wall(exp.e, 86, 28, 'Wall 4', 0, 9000, "'Next to #77'");
+    setAttr(exp, 60, 4, '(#39,#49,#59,#85,#95)');
+    setAttr(exp, 73, 4, '(#39,#95)');
+    setAttr(exp, 63, 5, '(#62,#80)');
+    return { ours, theirs, expected: exp };
+  }
+});
+
+const TRICKY = String.raw`'Wall ''A'' \X2\00E4\X0\; see #49 /* not a comment */ (x, y) \\'`;
+const MULTI = (name, tag) => [
+  '/* Wall 1, written over several lines */',
+  `#39 = IFCWALL('${guid(8)}', #5,`,
+  `  ${name},`,
+  `  ${TRICKY} ,`,
+  `  $, #32, #38, ${tag}, .STANDARD.);`
+].join('\n');
+
+add({
+  name: '10-multiline-escapes',
+  description: 'Wall #39 is written over several lines with a comment, and its description holds an escaped apostrophe, a \\X2\\ sequence, a backslash and the characters ; # /* ( ) , inside the string. Ours (written canonically) renames it; theirs (multi-line) sets its tag and a property value with a semicolon. All merge; the output is canonical.',
+  build(base) {
+    const b = clone(base);
+    setAttr(b, 39, 3, TRICKY);
+    const ours = clone(b), theirs = clone(b), exp = clone(b);
+    setAttr(ours, 39, 2, "'Wall 1 (ours)'");
+    setAttr(theirs, 39, 7, "'W-''1'''");
+    setAttr(theirs, 74, 2, "IFCIDENTIFIER('S1;A')");
+    setAttr(exp, 39, 2, "'Wall 1 (ours)'");
+    setAttr(exp, 39, 7, "'W-''1'''");
+    setAttr(exp, 74, 2, "IFCIDENTIFIER('S1;A')");
+    const line39 = (m) => `#39=${m.e.get(39)};`;
+    const baseText = text(b).replace(line39(b), () => MULTI("'Wall 1'", '$'));
+    const theirsText = text(theirs).replace(line39(theirs), () => MULTI("'Wall 1'", "'W-''1'''"))
+      .replace('#74=', '/* the reference ; changed */\n#74=');
+    return { base: b, ours, theirs, expected: exp, baseText, theirsText };
+  }
+});
+
+add({
+  name: '11-header-change',
+  description: 'Ours changes the view definition in FILE_DESCRIPTION and the FILE_NAME time stamp; theirs changes the FILE_NAME time stamp to an earlier value and the originating system, and renames the storey. The header merges attribute by attribute; the later time stamp wins.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    ours.header[0] = "FILE_DESCRIPTION(('ViewDefinition [ReferenceView]'),'2;1')";
+    ours.header[1] = "FILE_NAME('model.ifc','2026-11-04T08:00:00',('Author'),('Organisation'),'IfcMerge corpus','IfcMerge corpus 0.1','')";
+    theirs.header[1] = "FILE_NAME('model.ifc','2026-11-03T15:30:00',('Author'),('Organisation'),'IfcMerge corpus','IfcMerge corpus 0.2','')";
+    setAttr(theirs, 25, 2, "'Level 0'");
+    exp.header[0] = ours.header[0];
+    exp.header[1] = "FILE_NAME('model.ifc','2026-11-04T08:00:00',('Author'),('Organisation'),'IfcMerge corpus','IfcMerge corpus 0.2','')";
+    setAttr(exp, 25, 2, "'Level 0'");
+    return { ours, theirs, expected: exp };
+  }
+});
+
+add({
+  name: '12-empty-change',
+  description: 'Theirs is byte-identical to base; ours renames the space, adds a property to its property set and deletes wall 3. The result is ours.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base);
+    setAttr(ours, 62, 7, "'Laboratory'");
+    ours.e.set(77, "IFCPROPERTYSINGLEVALUE('Category',$,IFCLABEL('Lab'),$)");
+    setAttr(ours, 75, 4, '(#74,#77)');
+    del(ours, 50, 59);
+    setAttr(ours, 60, 4, '(#39,#49)');
+    return { ours, theirs, expected: clone(ours) };
+  }
+});
+
+add({
+  name: '13-whitespace-only',
+  description: 'Theirs only reformats base: CR LF line breaks, comments, spaces around = and after commas, a record over several lines. That is no change. Ours renames the building. The output has the line breaks of base.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    setAttr(ours, 23, 2, "'Main building'");
+    setAttr(exp, 23, 2, "'Main building'");
+    const t = text(theirs)
+      .replace('HEADER;\n', 'HEADER;\n/* reformatted by another writer */\n')
+      .replace(`#17=${base.e.get(17)};`, () => `#17 = IFCPROJECT( '${guid(1)}', #5, 'Corpus project',\n    $, $, $, $, ( #15 ), #10 ) ;`)
+      .replace(`#60=${base.e.get(60)};`, () => `#60= IFCRELCONTAINEDINSPATIALSTRUCTURE('${guid(11)}', #5, $, $, (#39, #49, #59), #25); /* storey */`)
+      .replace(/\n#(\d+)=/g, '\n#$1 = ')
+      .replace(/\n/g, '\r\n');
+    return { ours, theirs, expected: exp, theirsText: t };
+  }
+});
+
+add({
+  name: '14-type-change-conflict',
+  description: 'Ours changes the type of wall #59 to IFCWALLSTANDARDCASE; theirs renames it. A type change is a change of the whole record, so this is a conflict on the entity.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base);
+    ours.e.set(59, base.e.get(59).replace('IFCWALL(', 'IFCWALLSTANDARDCASE('));
+    setAttr(theirs, 59, 2, "'Wall 3b'");
+    return { ours, theirs, conflicts: [conflict('entity', 59, 'IFCWALL', null, base.e.get(59), ours.e.get(59), theirs.e.get(59))] };
+  }
+});
+
+add({
+  name: '15-ordered-list-conflict',
+  description: 'Both sides change the coordinates of point #33, ours the second item and theirs the first. A list is one value, so this is a conflict on attribute 0.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base);
+    setAttr(ours, 33, 0, '(2000.,150.)');
+    setAttr(theirs, 33, 0, '(2100.,100.)');
+    return { ours, theirs, conflicts: [conflict('attribute', 33, 'IFCCARTESIANPOINT', 0, '(2000.,100.)', '(2000.,150.)', '(2100.,100.)')] };
+  }
+});
+
+add({
+  name: '16-delete-both',
+  description: 'Both sides delete wall 3 (#50-#59) and remove it from the storey in the same way; ours also renames wall 1.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    for (const m of [ours, theirs, exp]) { del(m, 50, 59); setAttr(m, 60, 4, '(#39,#49)'); }
+    setAttr(ours, 39, 2, "'Wall 1 (kept)'");
+    setAttr(exp, 39, 2, "'Wall 1 (kept)'");
+    return { ours, theirs, expected: exp };
+  }
+});
+
+add({
+  name: '17-set-remove-and-add',
+  description: 'Ours removes the property FireRating (#71) from Pset_WallCommon and deletes it; theirs adds a property #77 to the same set. The set keeps #70, loses #71 and gains #77.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    del(ours, 71);
+    setAttr(ours, 72, 4, '(#70)');
+    theirs.e.set(77, "IFCPROPERTYSINGLEVALUE('ThermalTransmittance',$,IFCTHERMALTRANSMITTANCEMEASURE(0.25),$)");
+    setAttr(theirs, 72, 4, '(#70,#71,#77)');
+    del(exp, 71);
+    exp.e.set(77, theirs.e.get(77));
+    setAttr(exp, 72, 4, '(#70,#77)');
+    return { ours, theirs, expected: exp };
+  }
+});
+
+add({
+  name: '18-placement-conflict',
+  description: 'Both sides move wall 2 by giving its local placement #42 a new axis placement (each adds #77-#78). Ours is renumbered to #79-#80, and #42 attribute 1 is a conflict. The report shows each file\'s own ids, so both sides read #78.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base);
+    ours.e.set(77, 'IFCCARTESIANPOINT((0.,3500.,0.))');
+    ours.e.set(78, 'IFCAXIS2PLACEMENT3D(#77,#12,#13)');
+    setAttr(ours, 42, 1, '#78');
+    theirs.e.set(77, 'IFCCARTESIANPOINT((500.,3000.,0.))');
+    theirs.e.set(78, 'IFCAXIS2PLACEMENT3D(#77,#12,#13)');
+    setAttr(theirs, 42, 1, '#78');
+    return { ours, theirs, conflicts: [conflict('attribute', 42, 'IFCLOCALPLACEMENT', 1, '#41', '#78', '#78')] };
+  }
+});
+
+add({
+  name: '19-owner-history-conflict',
+  description: 'Both sides edit wall 2 and point it at a new owner history of their own (#77 on each side); ours renames it, theirs sets its description. The name and description merge; the owner history (attribute 1) is a conflict.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base);
+    ours.e.set(77, 'IFCOWNERHISTORY(#3,#4,$,.MODIFIED.,1793613600,#3,#4,1793527200)');
+    setAttr(ours, 49, 1, '#77');
+    setAttr(ours, 49, 2, "'Wall 2 (ours)'");
+    theirs.e.set(77, 'IFCOWNERHISTORY(#3,#4,$,.MODIFIED.,1793700000,#3,#4,1793527200)');
+    setAttr(theirs, 49, 1, '#77');
+    setAttr(theirs, 49, 3, "'Checked'");
+    return { ours, theirs, conflicts: [conflict('attribute', 49, 'IFCWALL', 1, '#5', '#77', '#77')] };
+  }
+});
+
+add({
+  name: '20-identical-additions',
+  description: 'Both sides add the same property set for wall 1 with the same ids and records (#77-#79), as after a cherry-pick. Nothing collides, nothing is renumbered, and the set is written once.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    for (const m of [ours, theirs, exp]) {
+      m.e.set(77, "IFCPROPERTYSINGLEVALUE('Status',$,IFCLABEL('Existing'),$)");
+      m.e.set(78, `IFCPROPERTYSET('${guid(33)}',#5,'Pset_Status',$,(#77))`);
+      m.e.set(79, `IFCRELDEFINESBYPROPERTIES('${guid(34)}',#5,$,$,(#39),#78)`);
+    }
+    return { ours, theirs, expected: exp };
+  }
+});
+
+fs.mkdirSync(OUT, { recursive: true });
+for (const c of cases) {
+  const r = c.build(baseModel());
+  const dir = path.join(OUT, c.name);
+  fs.mkdirSync(dir, { recursive: true });
+  const base = r.base || baseModel();
+  fs.writeFileSync(path.join(dir, 'base.ifc'), r.baseText || text(base));
+  fs.writeFileSync(path.join(dir, 'ours.ifc'), r.oursText || text(r.ours));
+  fs.writeFileSync(path.join(dir, 'theirs.ifc'), r.theirsText || text(r.theirs));
+  const merged = !!r.expected;
+  const info = { name: c.name, description: c.description, expected: merged ? 'merged' : 'conflict', conflicts: merged ? [] : r.conflicts };
+  fs.writeFileSync(path.join(dir, 'case.json'), JSON.stringify(info, null, 2) + '\n');
+  const expPath = path.join(dir, 'expected.ifc');
+  if (merged) fs.writeFileSync(expPath, text(r.expected));
+  else if (fs.existsSync(expPath)) fs.unlinkSync(expPath);
+}
+console.log('wrote ' + cases.length + ' cases to ' + OUT);

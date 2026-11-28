@@ -1,0 +1,18 @@
+{
+  "name": "05-same-attribute-conflict",
+  "description": "Both sides rename wall #59, to different names: a conflict on attribute 2.",
+  "expected": "conflict",
+  "conflicts": [
+    {
+      "kind": "attribute",
+      "section": "data",
+      "id": 59,
+      "entity": "IFCWALL",
+      "attribute": 2,
+      "ref": null,
+      "base": "'Wall 3'",
+      "ours": "'Wall 3 north'",
+      "theirs": "'Wall 3 south'"
+    }
+  ]
+}

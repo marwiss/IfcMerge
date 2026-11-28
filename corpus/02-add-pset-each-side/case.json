@@ -1,0 +1,6 @@
+{
+  "name": "02-add-pset-each-side",
+  "description": "Each side adds a property set (property, set, relationship) to a different wall, with the same new ids #77-#79. Ours is renumbered to #80-#82 and its references are rewritten.",
+  "expected": "merged",
+  "conflicts": []
+}

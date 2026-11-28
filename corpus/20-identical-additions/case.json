@@ -1,0 +1,6 @@
+{
+  "name": "20-identical-additions",
+  "description": "Both sides add the same property set for wall 1 with the same ids and records (#77-#79), as after a cherry-pick. Nothing collides, nothing is renumbered, and the set is written once.",
+  "expected": "merged",
+  "conflicts": []
+}

@@ -1,0 +1,6 @@
+{
+  "name": "16-delete-both",
+  "description": "Both sides delete wall 3 (#50-#59) and remove it from the storey in the same way; ours also renames wall 1.",
+  "expected": "merged",
+  "conflicts": []
+}

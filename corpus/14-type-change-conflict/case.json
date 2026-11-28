@@ -1,0 +1,18 @@
+{
+  "name": "14-type-change-conflict",
+  "description": "Ours changes the type of wall #59 to IFCWALLSTANDARDCASE; theirs renames it. A type change is a change of the whole record, so this is a conflict on the entity.",
+  "expected": "conflict",
+  "conflicts": [
+    {
+      "kind": "entity",
+      "section": "data",
+      "id": 59,
+      "entity": "IFCWALL",
+      "attribute": null,
+      "ref": null,
+      "base": "IFCWALL('1MergeCorpusGuid000010',#5,'Wall 3',$,$,#52,#58,$,.STANDARD.)",
+      "ours": "IFCWALLSTANDARDCASE('1MergeCorpusGuid000010',#5,'Wall 3',$,$,#52,#58,$,.STANDARD.)",
+      "theirs": "IFCWALL('1MergeCorpusGuid000010',#5,'Wall 3b',$,$,#52,#58,$,.STANDARD.)"
+    }
+  ]
+}

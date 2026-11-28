@@ -1,0 +1,45 @@
+# Corpus
+
+One folder per case, from simple to hard. Every folder holds:
+
+| file | content |
+| --- | --- |
+| `base.ifc` | the common ancestor |
+| `ours.ifc` | one descendant (git: the checked-out branch; ifcmerge: "local") |
+| `theirs.ifc` | the other descendant (git: the branch merged in; ifcmerge: "remote") |
+| `case.json` | `name`, `description`, `expected` (`merged` or `conflict`), `conflicts` (the expected list, see `docs/rules.md` 9.1), and optionally `options` for `IfcMerge.merge` |
+| `expected.ifc` | our expected result, only where the case merges, in the canonical output form of `docs/rules.md` 10 |
+
+The files are small IFC4 models made for this corpus (a project with units, a site, a building, a storey, walls, a
+space, property sets); nothing comes from a real project or from another tool's tests. They are written by
+`test/make-corpus.js`, which states every expected result by hand and does not call `src/`; run
+`node test/make-corpus.js` after changing it. Line breaks matter (case 13 uses CR LF on one side), so
+`.gitattributes` keeps them unconverted.
+
+## Reference results from ifcmerge
+
+Dataregium runs ifcmerge, the tool of the whitepaper whose method these rules follow, as a black box on each case and
+adds its results next to ours. Only the outputs go into this repository, never ifcmerge's code, tests or test files.
+
+1. Note the ifcmerge version (release or commit) and write it, with the command line used, to
+   `corpus/reference-version.txt`.
+2. For each case folder, from inside that folder, run ifcmerge with base, local = ours, remote = theirs, in its
+   default priority (remote ids kept, local additions renumbered, which matches our default `renumber: "ours"`):
+
+   ```
+   ifcmerge base.ifc ours.ifc theirs.ifc reference.ifc
+   ```
+
+3. If ifcmerge succeeds (exit code 0), keep `reference.ifc` as it is written.
+4. If it fails, delete any `reference.ifc` it left and save in `reference.txt`: the exit code on the first line, then
+   everything it wrote to standard output and standard error (the JSON conflict report).
+5. Run `node test/run.js`. For each case it reports whether `reference.ifc` is the same as `expected.ifc` after both
+   are read and written in canonical form, or that ifcmerge reported a failure. Differences do not fail the run; they
+   are the material for deciding the open questions in the rules.
+
+Comparing outputs: ifcmerge may keep the original formatting and line order and may number renumbered entities
+differently; `test/run.js` compares after canonicalisation (sorted ids, no whitespace), so a difference in renumbering
+alone still shows as a difference and has to be judged by reading it.
+
+The cases where we expect the reference to differ, or where it will decide a rule, are listed in `docs/rules.md`
+section 12, "Open questions".

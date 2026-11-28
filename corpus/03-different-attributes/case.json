@@ -1,0 +1,6 @@
+{
+  "name": "03-different-attributes",
+  "description": "Ours renames wall #39; theirs sets its description and tag. Different attributes of one entity merge.",
+  "expected": "merged",
+  "conflicts": []
+}

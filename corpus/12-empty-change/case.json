@@ -1,0 +1,6 @@
+{
+  "name": "12-empty-change",
+  "description": "Theirs is byte-identical to base; ours renames the space, adds a property to its property set and deletes wall 3. The result is ours.",
+  "expected": "merged",
+  "conflicts": []
+}

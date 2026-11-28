@@ -1,0 +1,5 @@
+# Everything is stored with LF ...
+* text=auto eol=lf
+# ... except the corpus, which is compared byte for byte, line breaks included: never convert it.
+*.ifc -text
+corpus/** -text

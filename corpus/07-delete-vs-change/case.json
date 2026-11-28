@@ -1,0 +1,18 @@
+{
+  "name": "07-delete-vs-change",
+  "description": "Ours deletes wall 3 (#50-#59); theirs renames it. Deleted on one side and changed on the other is a conflict.",
+  "expected": "conflict",
+  "conflicts": [
+    {
+      "kind": "delete-modify",
+      "section": "data",
+      "id": 59,
+      "entity": "IFCWALL",
+      "attribute": null,
+      "ref": null,
+      "base": "IFCWALL('1MergeCorpusGuid000010',#5,'Wall 3',$,$,#52,#58,$,.STANDARD.)",
+      "ours": null,
+      "theirs": "IFCWALL('1MergeCorpusGuid000010',#5,'Wall 3 renamed',$,$,#52,#58,$,.STANDARD.)"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "name": "10-multiline-escapes",
+  "description": "Wall #39 is written over several lines with a comment, and its description holds an escaped apostrophe, a \\X2\\ sequence, a backslash and the characters ; # /* ( ) , inside the string. Ours (written canonically) renames it; theirs (multi-line) sets its tag and a property value with a semicolon. All merge; the output is canonical.",
+  "expected": "merged",
+  "conflicts": []
+}

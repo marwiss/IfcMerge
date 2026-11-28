@@ -1,0 +1,18 @@
+{
+  "name": "08-reference-to-deleted",
+  "description": "Ours deletes wall 2 (#40-#49); theirs adds a property set for it (#77-#79). The new relationship refers to a deleted entity: a conflict.",
+  "expected": "conflict",
+  "conflicts": [
+    {
+      "kind": "reference-to-deleted",
+      "section": "data",
+      "id": 79,
+      "entity": "IFCRELDEFINESBYPROPERTIES",
+      "attribute": 4,
+      "ref": 49,
+      "base": null,
+      "ours": null,
+      "theirs": "(#49)"
+    }
+  ]
+}
