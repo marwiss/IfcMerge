@@ -1,0 +1,24 @@
+{
+  "name": "24-type-change-new-globalid",
+  "description": "Ours writes a slab with a new GlobalId on #59, where base has wall 3, as a tool does that gives the id of a deleted instance to a new one; theirs leaves #59 alone and adds a property set for wall 3 (#77-#79). Taking ours' record would attach theirs' property set to the slab without a word, so a class change on one side with another GlobalId is a conflict on the entity.",
+  "expected": "conflict",
+  "conflicts": [
+    {
+      "kind": "entity",
+      "section": "data",
+      "id": 59,
+      "entity": "IFCWALL",
+      "attribute": null,
+      "ref": null,
+      "base": "IFCWALL('1MergeCorpusGuid000010',#5,'Wall 3',$,$,#52,#58,$,.STANDARD.)",
+      "ours": "IFCSLAB('1MergeCorpusGuid000035',#5,'Slab 1',$,$,#52,#58,$,.FLOOR.)",
+      "theirs": "IFCWALL('1MergeCorpusGuid000010',#5,'Wall 3',$,$,#52,#58,$,.STANDARD.)",
+      "deletedBy": null
+    }
+  ],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "No reference result yet."
+  }
+}

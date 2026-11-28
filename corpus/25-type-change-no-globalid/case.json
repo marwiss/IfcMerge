@@ -1,0 +1,24 @@
+{
+  "name": "25-type-change-no-globalid",
+  "description": "Ours writes a direction on #33, where base has the point that places the profile of wall 1; theirs renames wall 1. A record without a GlobalId cannot show that it is the same object with another class, so a class change on one side of such a record is a conflict on the entity.",
+  "expected": "conflict",
+  "conflicts": [
+    {
+      "kind": "entity",
+      "section": "data",
+      "id": 33,
+      "entity": "IFCCARTESIANPOINT",
+      "attribute": null,
+      "ref": null,
+      "base": "IFCCARTESIANPOINT((2000.,100.))",
+      "ours": "IFCDIRECTION((1.,0.))",
+      "theirs": "IFCCARTESIANPOINT((2000.,100.))",
+      "deletedBy": null
+    }
+  ],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "No reference result yet."
+  }
+}

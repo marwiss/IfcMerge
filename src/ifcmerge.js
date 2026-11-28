@@ -397,6 +397,45 @@
     return p > 0 ? rec.slice(0, p) : null;
   }
 
+  /** The text with its ASCII letters in upper case and every other character as it is (rules 5.1, 5.4). */
+  function upper(s) { return s.replace(/[a-z]+/g, (m) => m.toUpperCase()); }
+
+  /**
+   * The class of a record: its type name in upper case, or for a complex record the type names of its parts in upper
+   * case, written "(A,B)" (rules 5.1).
+   */
+  function className(rec) {
+    if (rec.charCodeAt(0) !== OPEN) { const p = rec.indexOf('('); return p > 0 ? upper(rec.slice(0, p)) : null; }
+    const names = [];
+    let depth = 0, last = 0;
+    for (let j = 0; j < rec.length; j++) {
+      const c = rec.charCodeAt(j);
+      if (c === QUOTE) {
+        const k = stringEnd(rec, j, rec.length);
+        if (k < 0) break;
+        j = k;
+        last = j + 1;
+      } else if (c === OPEN) {
+        if (depth === 1) names.push(upper(rec.slice(last, j)));
+        depth++;
+        last = j + 1;
+      } else if (c === CLOSE || c === COMMA) {
+        if (c === CLOSE) depth--;
+        last = j + 1;
+      }
+    }
+    return '(' + names.join(',') + ')';
+  }
+
+  const GLOBAL_ID = /^'[0-9A-Za-z_$]{22}'$/;
+
+  /** Whether two records begin with the same GlobalId: a string of 22 characters of IFC's base-64 alphabet (rules 5.1). */
+  function sameGlobalId(a, b) {
+    const x = splitRecord(a), y = splitRecord(b);
+    if (x === null || y === null || x.attrs.length === 0 || y.attrs.length === 0) return false;
+    return x.attrs[0] === y.attrs[0] && GLOBAL_ID.test(x.attrs[0]);
+  }
+
   /** Calls fn(id, attributeIndex) for every reference outside strings; the index is null for complex instances. */
   function forEachRef(rec, fn) {
     if (rec.indexOf('#') < 0) return;
@@ -494,7 +533,7 @@
     'IFCDOORSTYLE', 'IFCWINDOWSTYLE']);
 
   function isSetAttribute(type, i) {
-    const t = type.toUpperCase();
+    const t = upper(type);
     if (t.startsWith('IFCREL')) return t !== 'IFCRELNESTS' && t !== 'IFCRELAXATION';
     if (t in SET_ATTRIBUTES) return SET_ATTRIBUTES[t] === i;
     return i === 5 && (TYPE_OBJECTS.has(t) || t.endsWith('TYPE'));
@@ -683,7 +722,7 @@
       if (v === '$') return true;
       if (!isRef(v)) return false;
       const j = indexOf(S, Number(v.slice(1)));
-      return j >= 0 && (typeOf(recAt(S, j)) || '').toUpperCase() === 'IFCOWNERHISTORY';
+      return j >= 0 && upper(typeOf(recAt(S, j)) || '') === 'IFCOWNERHISTORY';
     };
     const side = { ours: { entities: SO.count, added: 0, changed: 0, deleted: 0 },
       theirs: { entities: ST.count, added: 0, changed: 0, deleted: 0 } };
@@ -718,7 +757,7 @@
           oAttrs = oRaw === o ? os.attrs : splitRecord(oRaw).attrs;
           tAttrs = tRaw === t ? ts.attrs : splitRecord(tRaw).attrs;
         }
-        if (section === 'data' && resolveOwnerHistory && (bs.type.toUpperCase() === 'IFCOWNERHISTORY' ||
+        if (section === 'data' && resolveOwnerHistory && (upper(bs.type) === 'IFCOWNERHISTORY' ||
           (ownerRef(SB, bi) && ownerRef(SO, oAttrs[i]) && ownerRef(ST, tAttrs[i])))) {
           // Owner history: the side that keeps its ids wins (rules 5.5).
           attrs[i] = renumberOurs ? ti : oi;
@@ -790,6 +829,16 @@
       }
       kept++;
       touched.push(i);
+      // A class change made on one side only is taken when the record keeps its GlobalId: the same object with
+      // another class. Otherwise the id may have been given to a new instance after a deletion: a conflict (rules 5.1).
+      const one = !oc ? tRaw : !tc ? oRaw : null;
+      if (one !== null && className(one) !== className(b) && !sameGlobalId(one, b)) {
+        addConflict({ kind: 'entity', section: 'data', id, entity: typeOf(b), attribute: null, ref: null, base: b,
+          ours: oRaw, theirs: tRaw, deletedBy: null });
+        conflictRecords.push({ id, b, o: oRaw, t: tRaw });
+        if (partial) decision[i] = BASE; else { decision[i] = EXCLUDED; kept--; touched.pop(); }
+        continue;
+      }
       if (!oc) { if (tNew) { strings.set(i, t); decision[i] = STRING; } else decision[i] = THEIRS; continue; }
       if (!tc || o === t) { if (oNew) { strings.set(i, o); decision[i] = STRING; } else decision[i] = OURS; continue; }
       const before = conflicts.length;

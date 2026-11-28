@@ -60,6 +60,24 @@ function missingBaseRefs(text, base) {
   return missing;
 }
 
+/**
+ * The ids, in ascending order, whose class differs between base and x without the same GlobalId (rules 5.1), worked
+ * out here apart from the library: the class is the type name in upper case, or for a complex record the names of its
+ * parts; the GlobalId is a first attribute of 22 characters of IFC's base-64 alphabet.
+ */
+function classChanges(base, x) {
+  const cls = (r) => (r[0] === '(' ? (r.match(/(?:^\(|\))([A-Za-z0-9_]+)\(/g) || []).join('') : r.slice(0, r.indexOf('(')))
+    .replace(/[a-z]+/g, (s) => s.toUpperCase());
+  const gid = (r) => { const m = /^[A-Za-z0-9_]+\(('[0-9A-Za-z_$]{22}')[,)]/.exec(r); return m ? m[1] : null; };
+  const out = [];
+  for (const [id, b] of base.entities) {
+    const r = x.entities.get(id);
+    if (r === undefined || r === b || cls(r) === cls(b)) continue;
+    if (gid(r) === null || gid(r) !== gid(b)) out.push(id);
+  }
+  return out.sort((p, q) => p - q);
+}
+
 function runCase(dir) {
   const read = (f) => fs.readFileSync(path.join(dir, f), 'utf8');
   const info = JSON.parse(read('case.json'));
@@ -94,13 +112,22 @@ function runCase(dir) {
   const again = M.merge(base, ours, theirs, info.options);
   check('deterministic', again.text === r.text && json(again.conflicts) === json(r.conflicts));
 
-  // Properties: merge(base, x, base) = x, merge(base, base, x) = x, merge(base, x, x) = x (canonical, base's line breaks).
+  // Properties: merge(base, x, base) = x, merge(base, base, x) = x, merge(base, x, x) = x (canonical, base's line breaks),
+  // except that a class change in x without the same GlobalId is a conflict on the entity (rules 5.1).
   const eol = M.parse(base).eol;
   for (const [name, x] of [['ours', ours], ['theirs', theirs]]) {
     const canon = M.serialize(Object.assign({}, M.parse(x), { eol }));
     const a = M.merge(base, x, base), b = M.merge(base, base, x), c = M.merge(base, x, x);
-    check('merge(base, ' + name + ', base) = ' + name, a.ok && a.text === canon, firstDiff(a.text, canon));
-    check('merge(base, base, ' + name + ') = ' + name, b.ok && b.text === canon, firstDiff(b.text, canon));
+    const changes = classChanges(M.parse(base), M.parse(x));
+    if (changes.length === 0) {
+      check('merge(base, ' + name + ', base) = ' + name, a.ok && a.text === canon, firstDiff(a.text, canon));
+      check('merge(base, base, ' + name + ') = ' + name, b.ok && b.text === canon, firstDiff(b.text, canon));
+    } else {
+      const ids = (r) => json(r.conflicts.map((k) => k.kind + ' #' + k.id));
+      const want = json(changes.map((id) => 'entity #' + id));
+      check('merge(base, ' + name + ', base): class changes are conflicts', !a.ok && ids(a) === want, ids(a));
+      check('merge(base, base, ' + name + '): class changes are conflicts', !b.ok && ids(b) === want, ids(b));
+    }
     check('merge(base, ' + name + ', ' + name + ') = ' + name, c.ok && c.text === canon, firstDiff(c.text, canon));
   }
 

@@ -152,6 +152,17 @@ record taken after 4.3:
 | `o ≠ b`, `t = o` | `o` (identical change, not a conflict) |
 | `o ≠ b`, `t ≠ b`, `t ≠ o` | attribute merge (5.2) |
 
+**Class changes on one side.** When only one side changed the record (the first two rows) and gave it another class,
+the change is taken only when the record begins with the same GlobalId in base and on that side: a first attribute
+that is a string of 22 characters of IFC's base-64 alphabet (`0`-`9`, `A`-`Z`, `a`-`z`, `_`, `$`). It is then the same
+object with another class (corpus case 21). Otherwise the result is a conflict of kind `entity` on the whole record
+(attribute `null`): the id may have been given to a new instance after the one that had it was deleted, and taking it
+would join the other side's references to an instance they were not meant for (case 24). A record without a GlobalId
+cannot show that it is the same object, so its class change on one side is always a conflict (case 25).
+
+The class of a record is its type name in upper case, or for a complex record the type names of its parts in upper
+case, in order. Upper case, here and in 5.4, changes only the ASCII letters `a`-`z`.
+
 ### 5.2 Attribute merge
 
 The attribute merge applies only when `b`, `o` and `t` are all simple records with the same type name and the same
@@ -178,8 +189,8 @@ material layer set, the items of a shape representation, the units of a unit ass
 ### 5.4 Sets of references
 
 Some attributes hold unordered sets of entity references, and merging them as sets lets both sides add members to the
-same relationship (two new walls in the same storey). An attribute index `i` of type `TYPE` (compared in upper case)
-is a **set attribute** when:
+same relationship (two new walls in the same storey). An attribute index `i` of type `TYPE` (compared in upper case,
+see 5.1) is a **set attribute** when:
 
 - `TYPE` starts with `IFCREL`, except `IFCRELNESTS` (ordered) and `IFCRELAXATION` (not a relationship): every
   attribute index;
@@ -354,7 +365,7 @@ not, the rule here is kept as a deliberate difference. `test/run.js` checks ever
 | 3 | Header (8; cases 11, 23) | Writes base's header; both sides' header changes are dropped. | **Kept**: merged attribute by attribute. Dropping them would lose a schema or view definition change made on one side without a word. |
 | 4 | Automatic resolution (5.5; cases 18, 19) | Resolves owner history to the side that keeps its ids; fails on the placement change in case 18. | **Followed for owner history**, with the switch `resolveOwnerHistory`; placements always fail. |
 | 5 | Formatting (2.4, 10; cases 10, 13) | Reads one entity per line: a record over several lines comes out twice and loses a change (10), and a reformatted file reads as deletions (13). For files written one entity per line, its output is byte for byte ours. | **Kept**: ISO 10303-21 parsing; whitespace, comments and line breaks are no changes. Output form is the same. |
-| 6 | Type changes (5.1, 5.2; cases 14, 21) | Fails on every class change, also one that only one side made. | **Agrees** where both sides changed the record (14). **Kept** where only one side did (21): that change is taken, like any other change made on one side only. |
+| 6 | Type changes (5.1, 5.2; cases 14, 21, 24, 25) | Fails on every class change, also one that only one side made. | **Agrees** where both sides changed the record (14), and is expected to where one side changed the class without keeping a GlobalId (24, 25; no reference yet). **Kept** where one side changed the class and kept the GlobalId (21): the same object with another class is taken. |
 | 7 | References to deleted instances (7; cases 07, 08) | Fails, also on references from the changed version of a record that the other side deleted. | **Followed**: records in conflict are checked too. Unchanged references are still not reported. |
 | 8 | Identical additions (4.2; case 20) | Renumbers ours' copy and writes both, with duplicate GlobalIds. | **Kept**: written once. |
 | 9 | References inside strings (4.3; case 09) | Rewrites `#n` in strings when renumbering. | **Kept**: strings are data and never change. |

@@ -91,6 +91,32 @@ def missing_base_refs(text, base):
     return missing
 
 
+_PART = re.compile(r'(?:^\(|\))([A-Za-z0-9_]+)\(')
+_GID = re.compile(r"^[A-Za-z0-9_]+\(('[0-9A-Za-z_$]{22}')[,)]")
+_LOWER = re.compile(r'[a-z]+')
+
+
+def class_changes(base, x):
+    """The ids, in ascending order, whose class differs between base and x without the same GlobalId (rules 5.1),
+    worked out here apart from the library, as in test/run.js."""
+    def cls(r):
+        name = ''.join(m.group(0) for m in _PART.finditer(r)) if r.startswith('(') else r[:r.index('(')]
+        return _LOWER.sub(lambda m: m.group(0).upper(), name)
+
+    def gid(r):
+        m = _GID.match(r)
+        return m.group(1) if m else None
+
+    out = []
+    for id_, b in base.entities.items():
+        r = x.entities.get(id_)
+        if r is None or r == b or cls(r) == cls(b):
+            continue
+        if gid(r) is None or gid(r) != gid(b):
+            out.append(id_)
+    return sorted(out)
+
+
 def chunked_model(x, size):
     p = M.create_parser()
     for i in range(0, len(x), size):
@@ -132,13 +158,21 @@ def run_case(folder: Path):
     again = M.merge(base, ours, theirs, **opts)
     check('deterministic', again['text'] == r['text'] and dumps(again['conflicts']) == dumps(r['conflicts']))
 
-    # Properties: merge(base, x, base) = x, merge(base, base, x) = x, merge(base, x, x) = x (canonical, base's line breaks).
+    # Properties: merge(base, x, base) = x, merge(base, base, x) = x, merge(base, x, x) = x (canonical, base's line
+    # breaks), except that a class change in x without the same GlobalId is a conflict on the entity (rules 5.1).
     eol = M.parse(base).eol
     for name, x in (('ours', ours), ('theirs', theirs)):
         canon = M.serialize(M.parse(x), eol)
         a, b, c = M.merge(base, x, base), M.merge(base, base, x), M.merge(base, x, x)
-        check(f'merge(base, {name}, base) = {name}', a['ok'] and a['text'] == canon, first_diff(a['text'], canon))
-        check(f'merge(base, base, {name}) = {name}', b['ok'] and b['text'] == canon, first_diff(b['text'], canon))
+        changes = class_changes(M.parse(base), M.parse(x))
+        if not changes:
+            check(f'merge(base, {name}, base) = {name}', a['ok'] and a['text'] == canon, first_diff(a['text'], canon))
+            check(f'merge(base, base, {name}) = {name}', b['ok'] and b['text'] == canon, first_diff(b['text'], canon))
+        else:
+            ids = lambda r: [f"{k['kind']} #{k['id']}" for k in r['conflicts']]
+            want = [f'entity #{i}' for i in changes]
+            check(f'merge(base, {name}, base): class changes are conflicts', not a['ok'] and ids(a) == want, ids(a))
+            check(f'merge(base, base, {name}): class changes are conflicts', not b['ok'] and ids(b) == want, ids(b))
         check(f'merge(base, {name}, {name}) = {name}', c['ok'] and c['text'] == canon, first_diff(c['text'], canon))
 
     # Swapping ours and theirs gives the same set of conflicts; with renumber swapped too, the same text.

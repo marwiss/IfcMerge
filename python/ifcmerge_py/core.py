@@ -466,6 +466,37 @@ def type_of(rec: bytes):
     return rec[:p] if p > 0 else None
 
 
+def class_name(rec: bytes):
+    """The class of a record: its type name in upper case, or for a complex record the type names of its parts in
+    upper case, written b'(A,B)' (rules 5.1). Only ASCII letters change case, as in src/ifcmerge.js."""
+    if rec[:1] != b'(':
+        p = rec.find(b'(')
+        return rec[:p].upper() if p > 0 else None
+    names, depth, last = [], 0, 0
+    for m in _TOKENS.finditer(rec):
+        c = rec[m.start()]
+        if c == OPEN:
+            if depth == 1:
+                names.append(rec[last:m.start()].upper())
+            depth += 1
+        elif c == CLOSE:
+            depth -= 1
+        last = m.end()
+    return b'(' + b','.join(names) + b')'
+
+
+_GLOBAL_ID = re.compile(rb"'[0-9A-Za-z_$]{22}'")
+
+
+def same_global_id(a: bytes, b: bytes) -> bool:
+    """Whether two records begin with the same GlobalId: a string of 22 characters of IFC's base-64 alphabet
+    (rules 5.1)."""
+    x, y = split_record(a), split_record(b)
+    if x is None or y is None or not x[1] or not y[1]:
+        return False
+    return x[1][0] == y[1][0] and _GLOBAL_ID.fullmatch(x[1][0]) is not None
+
+
 def for_each_ref(rec: bytes, fn) -> None:
     """Calls fn(id, attribute_index) for every reference outside strings; the index is None for complex instances."""
     if b'#' not in rec:
@@ -815,6 +846,19 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
                 touched.append(i)
             continue
         touched.append(i)
+        # A class change made on one side only is taken when the record keeps its GlobalId: the same object with
+        # another class. Otherwise the id may have been given to a new instance after a deletion: a conflict (rules 5.1).
+        one = t_raw if not oc else o_raw if not tc else None
+        if one is not None and class_name(one) != class_name(b) and not same_global_id(one, b):
+            add_conflict(_conflict('entity', 'data', id_, type_of(b), None, None, b, o_raw, t_raw))
+            conflict_records.append((id_, b, o_raw, t_raw))
+            if partial:
+                decision[i] = BASE
+            else:
+                decision[i] = EXCLUDED
+                kept -= 1
+                touched.pop()
+            continue
         if not oc:
             if t_new:
                 strings[i] = t

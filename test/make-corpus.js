@@ -447,7 +447,7 @@ add({
 
 add({
   name: '21-type-change-one-side',
-  description: 'Ours changes the type of wall #59 to IFCWALLSTANDARDCASE and theirs leaves it alone (theirs renames wall #49). A change on one side only is taken, also a type change.',
+  description: 'Ours changes the type of wall #59 to IFCWALLSTANDARDCASE, keeping its GlobalId, and theirs leaves it alone (theirs renames wall #49). A class change on one side is taken when the record keeps its GlobalId: it is the same object with another class.',
   build(base) {
     const ours = clone(base), theirs = clone(base), exp = clone(base);
     ours.e.set(59, base.e.get(59).replace('IFCWALL(', 'IFCWALLSTANDARDCASE('));
@@ -489,6 +489,30 @@ add({
   }
 });
 
+add({
+  name: '24-type-change-new-globalid',
+  description: 'Ours writes a slab with a new GlobalId on #59, where base has wall 3, as a tool does that gives the id of a deleted instance to a new one; theirs leaves #59 alone and adds a property set for wall 3 (#77-#79). Taking ours\' record would attach theirs\' property set to the slab without a word, so a class change on one side with another GlobalId is a conflict on the entity.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base);
+    ours.e.set(59, `IFCSLAB('${guid(35)}',#5,'Slab 1',$,$,#52,#58,$,.FLOOR.)`);
+    theirs.e.set(77, "IFCPROPERTYSINGLEVALUE('Status',$,IFCLABEL('Existing'),$)");
+    theirs.e.set(78, `IFCPROPERTYSET('${guid(36)}',#5,'Pset_Status',$,(#77))`);
+    theirs.e.set(79, `IFCRELDEFINESBYPROPERTIES('${guid(37)}',#5,$,$,(#59),#78)`);
+    return { ours, theirs, conflicts: [conflict('entity', 59, 'IFCWALL', null, base.e.get(59), ours.e.get(59), theirs.e.get(59))] };
+  }
+});
+
+add({
+  name: '25-type-change-no-globalid',
+  description: 'Ours writes a direction on #33, where base has the point that places the profile of wall 1; theirs renames wall 1. A record without a GlobalId cannot show that it is the same object with another class, so a class change on one side of such a record is a conflict on the entity.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base);
+    ours.e.set(33, 'IFCDIRECTION((1.,0.))');
+    setAttr(theirs, 39, 2, "'Wall 1b'");
+    return { ours, theirs, conflicts: [conflict('entity', 33, 'IFCCARTESIANPOINT', null, base.e.get(33), ours.e.get(33), theirs.e.get(33))] };
+  }
+});
+
 // What ifcmerge does with each case, as its reference results show (corpus/README.md), and why we differ where we do.
 const IFCMERGE = {
   '09-renumber-references': 'ifcmerge also rewrites #77 inside a string (\'Next to #77\' becomes \'Next to #86\'). Strings are data and are never rewritten (rules 4.3).',
@@ -496,12 +520,14 @@ const IFCMERGE = {
   '11-header-change': 'ifcmerge writes base\'s header and drops both sides\' header changes, so a changed view definition or schema on one side would be lost silently. The header merges attribute by attribute (rules 8).',
   '13-whitespace-only': 'ifcmerge reads the reformatted records of theirs as deleted and fails. Whitespace, comments and line breaks are not changes (rules 2.4).',
   '20-identical-additions': 'ifcmerge renumbers ours\' identical copy and writes the property set twice, with the same GlobalIds. An addition made identically on both sides is written once (rules 4.2).',
-  '21-type-change-one-side': 'ifcmerge fails on every class change, also one that only one side made (class_changed). A change that only one side made is taken, whatever it changes (rules 5.1).',
+  '21-type-change-one-side': 'ifcmerge fails on every class change, also one that only one side made (class_changed). A class change on one side is taken when the record keeps its GlobalId, as here (rules 5.1).',
   '23-header-text-order': 'ifcmerge writes base\'s header and drops both sides\' time stamps, as in case 11. The header merges attribute by attribute, and of two changed time stamps the greater is taken (rules 8).'
 };
 // Cases without a reference result from ifcmerge, and why.
 const NO_REFERENCE = {
-  '22-id-floor': 'ifcmerge has no id floor, so it cannot be run on this case as it is meant.'
+  '22-id-floor': 'ifcmerge has no id floor, so it cannot be run on this case as it is meant.',
+  '24-type-change-new-globalid': 'No reference result yet.',
+  '25-type-change-no-globalid': 'No reference result yet.'
 };
 
 fs.mkdirSync(OUT, { recursive: true });
