@@ -67,7 +67,9 @@ As a consequence, formatting differences (line breaks, indentation, spaces after
 ### 2.5 Entity instances
 
 - `#<digits>=<record>`: the id is the decimal number after `#`. Ids are unique within a file; a duplicate id is an
-  error. Writers do not use leading zeros; references inside records are compared as written.
+  error. Writers do not use leading zeros. An instance name with leading zeros (`#007=`) names the same id as the one
+  without them, and the output never has them (`#7=`). References inside records are compared as written, so `#007`
+  and `#7` in an attribute are two different values, though both refer to instance 7 (4.3, 7).
 - A **simple record** is `TYPE(attr0,attr1,...)`. Its attributes are found by splitting the text between the first
   `(` and the final `)` at commas that are at nesting depth 0 and outside strings. `TYPE()` has no attributes.
 - A **complex record** starts with `(` (for example `(IFCA(...)IFCB(...))`). It is compared as a whole value and
@@ -354,6 +356,25 @@ compares conflicts.
   when true, the output comes as `chunks`, an array of strings to write in turn or to pass to a Blob, and `text` is
   null).
 - `IfcMerge.serialize(model, {chunks})` writes a model as in 10, as one string or as chunks.
+
+The Python package `ifcmerge_py` has the same functions under Python names, and gives the same bytes, conflicts and
+errors (`test/cross.py` checks that):
+
+- `parse(text)`, `create_parser()` with `push(chunk)` and `end()`, `serialize(model, eol=None)` and
+  `merge(base, ours, theirs, *, renumber='ours', set_merge=True, resolve_owner_history=True, partial=False)`, which
+  returns a dict with the keys `ok`, `text`, `conflicts`, `resolved` and `stats`. The conflicts are dicts with the
+  fields of 9.1.
+- Texts are `bytes` or `str`. Bytes are merged as they are, whatever their encoding, and give bytes; a `str` gives a
+  `str`. There is no `chunks` option, and `create_parser` reads when `end()` is called.
+- A file that does not read raises `ParseError`, with `line`, and in `merge` with `input` (`base`, `ours` or `theirs`).
+- `python -m ifcmerge_py base.ifc ours.ifc theirs.ifc merged.ifc` merges files. Options: `--renumber ours|theirs`,
+  `--no-set-merge`, `--no-resolve-owner-history`, `--partial` and `--report FILE`. Exit code 0: merged, and
+  `merged.ifc` is written. Exit code 1: conflicts, and `merged.ifc` is left alone, or with `--partial` written with
+  every conflict resolved to base. Exit code 2: an input does not read, or the command is used wrongly. The report is
+  written as JSON to standard output, or to the file of `--report`: `{"ok", "conflicts", "resolved", "stats",
+  "version"}`, or for exit code 2 `{"ok": false, "error": {"code", "input", "line", "message"}}`. Every input is read
+  before anything is written, and `merged.ifc` is replaced in one step, so it may be the same file as `ours.ifc`, as a
+  git merge driver needs.
 
 The JavaScript keeps memory low for large files, which the rules do not depend on: a model holds its source text and,
 per entity, typed-array entries for the id, the record's offsets and flags; ids are looked up in a dense
