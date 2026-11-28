@@ -306,9 +306,18 @@ option.
 
 ## 13. Interface
 
-- `IfcMerge.parse(text)` returns a model `{header, entities, dataParams, eol, maxId}`: `header` is the list of
-  canonical header records, `entities` a Map from id to canonical record.
+- `IfcMerge.parse(text)` returns a model `{header, dataParams, eol, maxId, entities, store}`: `header` is the list of
+  canonical header records, `entities` a read-only Map-like view (`get`, `has`, `size`, `keys`, `values`, `entries`,
+  `forEach`) from id to canonical record, and `store` the internal index (see below).
 - `IfcMerge.createParser()` returns `{push(chunk), end()}` for reading a file in pieces; `end()` returns the model.
-- `IfcMerge.merge(base, ours, theirs, options)` takes texts or models and returns `{ok, text, conflicts, stats}`.
-  Options: `renumber` (`"ours"` default, or `"theirs"`), `setMerge` (default true), `partial` (default false).
-- `IfcMerge.serialize(model)` writes a model as in 10.
+- `IfcMerge.merge(base, ours, theirs, options)` takes texts or models (also hand-built `{header, entities: Map}`)
+  and returns `{ok, text, conflicts, stats}`. Options: `renumber` (`"ours"` default, or `"theirs"`), `setMerge`
+  (default true), `partial` (default false), `chunks` (default false: when true, the output comes as `chunks`, an
+  array of strings to write in turn or to pass to a Blob, and `text` is null).
+- `IfcMerge.serialize(model, {chunks})` writes a model as in 10, as one string or as chunks.
+
+The JavaScript keeps memory low for large files, which the rules do not depend on: a model holds its source text and,
+per entity, typed-array entries for the id, the record's offsets and flags; ids are looked up in a dense
+`Int32Array` table (or by binary search when ids are sparse); records are sliced from the source only to compare them;
+the merge keeps one decision byte per base entity; and the writer copies runs of unchanged base lines as whole slices
+of the source when they are already in output form.

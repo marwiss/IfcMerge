@@ -110,6 +110,14 @@ function runCase(dir) {
     check('chunked parse (' + size + ')', M.serialize(p.end()) === M.serialize(M.parse(ours)));
   }
 
+  // Models read in chunks merge like texts, and output as chunks joins to the same text.
+  const chunkedModel = (x) => { const p = M.createParser(); for (let i = 0; i < x.length; i += 13) p.push(x.slice(i, i + 13)); return p.end(); };
+  const cm = M.merge(chunkedModel(base), chunkedModel(ours), chunkedModel(theirs), info.options);
+  check('merge of chunk-read models', cm.text === r.text && json(cm.conflicts) === json(r.conflicts), firstDiff(cm.text, r.text));
+  const ch = M.merge(base, ours, theirs, Object.assign({}, info.options, { chunks: true, partial: true }));
+  const pt = M.merge(base, ours, theirs, Object.assign({}, info.options, { partial: true }));
+  check('chunks join to the text', ch.text === null && ch.chunks.join('') === pt.text);
+
   // Reference results from ifcmerge, when present, are reported but do not fail the run.
   const refIfc = path.join(dir, 'reference.ifc'), refTxt = path.join(dir, 'reference.txt');
   if (fs.existsSync(refIfc)) {
@@ -144,6 +152,20 @@ function parserChecks() {
   check('byte order mark', M.parse('﻿' + file('#1=IFCA($);')).entities.size === 1);
   const crlf = M.parse(file('#1=IFCA($);').replace(/\n/g, '\r\n'));
   check('line breaks of the input', crlf.eol === '\r\n' && M.serialize(crlf).indexOf('\r\n') > 0);
+
+  // Sparse ids out of file order use the sorted lookup instead of the dense table.
+  const sb = file('#9000000=IFCA(#3);\n#3=IFCB(1.);\n#5000000=IFCC($);');
+  const so = file('#9000000=IFCA(#3);\n#3=IFCB(2.);\n#5000000=IFCC($);\n#9000001=IFCD(#5000000);');
+  const st = file('#9000000=IFCA(#3);\n#3=IFCB(1.);\n#5000000=IFCC(.T.);\n#9000001=IFCE(#3);');
+  const sm = M.merge(sb, so, st);
+  const sx = file('#3=IFCB(2.);\n#5000000=IFCC(.T.);\n#9000000=IFCA(#3);\n#9000001=IFCE(#3);\n#9000002=IFCD(#5000000);');
+  check('sparse ids: lookup', M.parse(sb).entities.get(5000000) === 'IFCC($)' && !M.parse(sb).entities.has(4));
+  check('sparse ids: merge, sorted output and renumbering', sm.ok && sm.text === sx, firstDiff(sm.text, sx));
+  throws('sparse ids: duplicate', file('#9000000=IFCA($);\n#3=IFCB($);\n#9000000=IFCC($);'), /Duplicate entity id #9000000/);
+
+  // A hand-built model with a Map of records is accepted.
+  const hand = { header: M.parse(sb).header, entities: new Map([[2, 'IFCB()'], [1, 'IFCA(#2)']]), dataParams: '', eol: '\n' };
+  check('hand-built model', M.serialize(hand) === file('#1=IFCA(#2);\n#2=IFCB();') && M.merge(hand, hand, hand).text === M.serialize(hand));
   console.log('  ok');
 }
 

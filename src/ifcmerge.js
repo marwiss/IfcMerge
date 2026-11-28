@@ -5,14 +5,28 @@
  * Node's vm module, and defines one global, IfcMerge, with parse, createParser, merge and serialize.
  * The rules it implements are written down in docs/rules.md; section numbers in the comments refer to that file.
  * The method follows the ifcmerge whitepaper (see README.md); no code was taken from ifcmerge.
+ *
+ * Memory layout: a parsed model keeps the source text and, per entity, only typed-array entries (id, record offsets,
+ * flags). Records are sliced from the source when compared, attributes are split only where both sides changed a
+ * record, and the output is written in chunks, copying runs of unchanged lines from base as whole slices.
  */
 (function (root) {
   'use strict';
 
-  const VERSION = '0.1.0';
+  const VERSION = '0.2.0';
 
   // Character codes.
   const HASH = 35, QUOTE = 39, OPEN = 40, CLOSE = 41, STAR = 42, COMMA = 44, SLASH = 47, SEMI = 59, EQUALS = 61;
+
+  // Entity flags: DIRTY when the canonical record is stored apart (the source has whitespace or comments in it);
+  // TIGHT when the source statement is exactly #id=record; CLEAN when it is also followed directly by the line break
+  // and the next statement, so that a run of such lines can be copied as it is.
+  const DIRTY = 1, TIGHT = 2, CLEAN = 4;
+
+  // Merge decisions per base entity.
+  const BASE = 0, OURS = 1, THEIRS = 2, STRING = 3, DELETED = 4, EXCLUDED = 5;
+
+  const CHUNK = 1 << 20;
 
   /** @returns {Error} a parse error that names the line. */
   function parseError(message, line) {
@@ -87,78 +101,192 @@
     return out;
   }
 
+  // ------------------------------------------------------------------------------------------------ entity store
+
+  /** The canonical record of entity i. */
+  function recAt(S, i) {
+    if (S.dirty !== null && (S.flags[i] & DIRTY) !== 0) return S.dirty.get(i);
+    return S.srcs[S.src === null ? 0 : S.src[i]].slice(S.starts[i], S.ends[i]);
+  }
+
+  /** The store index of entity `id`, or -1. */
+  function indexOf(S, id) {
+    if (S.table !== null) {
+      const v = S.table[id];
+      return v === undefined ? -1 : v;
+    }
+    const ids = S.ids, perm = S.perm;
+    let lo = 0, hi = S.count - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >>> 1, at = perm === null ? mid : perm[mid], v = ids[at];
+      if (v === id) return at;
+      if (v < id) lo = mid + 1; else hi = mid - 1;
+    }
+    return -1;
+  }
+
+  /** Builds the id index of a store: a dense table when ids are dense, otherwise a sorted permutation. */
+  function finishStore(S, lineOf) {
+    const n = S.count, ids = S.ids;
+    if (S.maxId <= n * 4 + 1048576) {
+      const table = new Int32Array(S.maxId + 1).fill(-1);
+      for (let i = 0; i < n; i++) {
+        if (table[ids[i]] !== -1) throw parseError('Duplicate entity id #' + ids[i], lineOf(i));
+        table[ids[i]] = i;
+      }
+      S.table = table;
+      return S;
+    }
+    let sorted = true;
+    for (let i = 1; i < n; i++) if (ids[i - 1] >= ids[i]) { sorted = false; break; }
+    if (!sorted) {
+      const perm = new Uint32Array(n);
+      for (let i = 0; i < n; i++) perm[i] = i;
+      perm.sort((a, b) => ids[a] - ids[b]);
+      for (let k = 1; k < n; k++) if (ids[perm[k - 1]] === ids[perm[k]]) throw parseError('Duplicate entity id #' + ids[perm[k]], lineOf(perm[k]));
+      S.perm = perm;
+    }
+    return S;
+  }
+
+  /** A read-only Map-like view of the entities (id -> canonical record), in file order. */
+  function entityView(S) {
+    return {
+      get size() { return S.count; },
+      has(id) { return indexOf(S, id) >= 0; },
+      get(id) { const i = indexOf(S, id); return i < 0 ? undefined : recAt(S, i); },
+      * keys() { for (let i = 0; i < S.count; i++) yield S.ids[i]; },
+      * values() { for (let i = 0; i < S.count; i++) yield recAt(S, i); },
+      * entries() { for (let i = 0; i < S.count; i++) yield [S.ids[i], recAt(S, i)]; },
+      [Symbol.iterator]() { return this.entries(); },
+      forEach(fn) { for (let i = 0; i < S.count; i++) fn(recAt(S, i), S.ids[i]); }
+    };
+  }
+
+  /** A model from a hand-built {header, entities: Map<number, string>} object. */
+  function fromMap(m) {
+    const n = m.entities.size, parts = [];
+    const S = { srcs: null, src: null, ids: new Float64Array(n), starts: new Uint32Array(n), ends: new Uint32Array(n),
+      flags: new Uint8Array(n), dirty: null, table: null, perm: null, count: n, eol: null, maxId: 0 };
+    let i = 0, pos = 0;
+    for (const [id, rec] of m.entities) {
+      S.ids[i] = id; S.starts[i] = pos; S.ends[i] = pos + rec.length;
+      pos += rec.length + 1;
+      parts.push(rec);
+      if (id > S.maxId) S.maxId = id;
+      i++;
+    }
+    S.srcs = [parts.join('\n')];
+    finishStore(S, () => 0);
+    return { header: m.header.slice(), dataParams: m.dataParams || '', eol: m.eol || '\n', maxId: S.maxId, store: S, entities: entityView(S) };
+  }
+
+  // ------------------------------------------------------------------------------------------------ parser
+
   /**
    * A push parser: feed the file in chunks of any size with push(text), then call end() for the model.
    * @returns {{push: function(string): void, end: function(): Model}}
    */
   function createParser() {
-    const entities = new Map();
     const header = [];
-    let dataParams = null, eol = null, maxId = 0;
+    let dataParams = null, eol = null;
     // 0 before ISO-10303-21, 1 before HEADER, 2 in HEADER, 3 between sections, 4 in DATA, 5 after END-ISO-10303-21.
     let state = 0, dataSections = 0;
-    let carry = '', line = 1, started = false;
+    let carry = '', line = 1, started = false, pushNo = 0;
+    const srcs = [], srcLines = [];
+    let curText = null, curSrc = -1, curLine = 1;
+    let cap = 0, count = 0, maxId = 0, ids = null, starts = null, ends = null, flags = null, src = null, dirty = null;
+    let prev = -1, prevEnd = 0, prevPush = -1;
 
-    function lineAt(text, pos) {
-      let l = line;
+    function lineAt(text, pos, first) {
+      let l = first;
       for (let k = text.indexOf('\n'); k >= 0 && k < pos; k = text.indexOf('\n', k + 1)) l++;
       return l;
     }
 
-    function statement(text, s, e, dirty) {
-      if (state === 4 && text.charCodeAt(s) === HASH) {
-        let k = s + 1, id = 0;
-        for (; k < e; k++) {
-          const c = text.charCodeAt(k);
-          if (c < 48 || c > 57) break;
-          id = id * 10 + (c - 48);
-        }
-        let rec;
-        if (k > s + 1 && !dirty && text.charCodeAt(k) === EQUALS) rec = text.slice(k + 1, e);
-        else {
-          const st = canonical(text, s, e);
-          const q = st.indexOf('=');
-          if (k === s + 1 || q < 0 || q !== k - s) throw parseError('Bad entity instance name', lineAt(text, s));
-          rec = st.slice(q + 1);
-        }
-        if (rec.indexOf('(') < 0 || rec.charCodeAt(rec.length - 1) !== CLOSE) {
-          throw parseError('Bad record for #' + id, lineAt(text, s));
-        }
-        const size = entities.size;
-        entities.set(id, rec);
-        if (entities.size === size) throw parseError('Duplicate entity id #' + id, lineAt(text, s));
-        if (id > maxId) maxId = id;
-        return;
+    function grow(hint) {
+      const n = cap === 0 ? Math.max(1024, hint) : cap * 2;
+      const g = (A, old) => { const a = new A(n); if (old !== null) a.set(old.subarray(0, count)); return a; };
+      ids = g(Float64Array, ids); starts = g(Uint32Array, starts); ends = g(Uint32Array, ends); flags = g(Uint8Array, flags);
+      if (src !== null) src = g(Uint32Array, src);
+      cap = n;
+    }
+
+    function entity(text, s, e, dirtyStmt) {
+      let k = s + 1, id = 0;
+      for (; k < e; k++) {
+        const c = text.charCodeAt(k);
+        if (c < 48 || c > 57) break;
+        id = id * 10 + (c - 48);
       }
-      const st = dirty ? canonical(text, s, e) : text.slice(s, e);
+      const digits = k - s - 1;
+      let rs = 0, re = 0, canon = null, flag = 0;
+      if (digits > 0 && !dirtyStmt && text.charCodeAt(k) === EQUALS) {
+        rs = k + 1;
+        re = e;
+        const p = text.indexOf('(', rs);
+        if (p < 0 || p >= re || text.charCodeAt(re - 1) !== CLOSE) throw parseError('Bad record for #' + id, lineAt(text, s, curLine));
+        if (digits === 1 || text.charCodeAt(s + 1) !== 48) flag = TIGHT;
+      } else {
+        const st = canonical(text, s, e);
+        const q = st.indexOf('=');
+        if (digits === 0 || q !== digits + 1) throw parseError('Bad entity instance name', lineAt(text, s, curLine));
+        canon = st.slice(q + 1);
+        if (canon.indexOf('(') < 0 || canon.charCodeAt(canon.length - 1) !== CLOSE) {
+          throw parseError('Bad record for #' + id, lineAt(text, s, curLine));
+        }
+        rs = s;
+        flag = DIRTY;
+      }
+      if (curSrc < 0) {
+        srcs.push(curText);
+        srcLines.push(curLine);
+        curSrc = srcs.length - 1;
+        if (curSrc > 0 && src === null) src = new Uint32Array(cap);
+      }
+      if (count === cap) grow(Math.ceil(text.length / 48));
+      ids[count] = id; starts[count] = rs; ends[count] = re; flags[count] = flag;
+      if (src !== null) src[count] = curSrc;
+      if (canon !== null) (dirty === null ? (dirty = new Map()) : dirty).set(count, canon);
+      if (id > maxId) maxId = id;
+      if (flag === TIGHT) { prev = count; prevEnd = e; prevPush = pushNo; }
+      count++;
+    }
+
+    function statement(text, s, e, dirtyStmt) {
+      if (state === 4 && prev >= 0) {
+        if (prevPush === pushNo && eol !== null && s === prevEnd + 1 + eol.length && text.startsWith(eol, prevEnd + 1)) flags[prev] |= CLEAN;
+        prev = -1;
+      }
+      if (state === 4 && text.charCodeAt(s) === HASH) { entity(text, s, e, dirtyStmt); return; }
+      const st = dirtyStmt ? canonical(text, s, e) : text.slice(s, e);
+      const where = () => lineAt(text, s, curLine);
       switch (state) {
         case 0:
-          if (st !== 'ISO-10303-21') throw parseError('Expected ISO-10303-21;', lineAt(text, s));
+          if (st !== 'ISO-10303-21') throw parseError('Expected ISO-10303-21;', where());
           state = 1;
           return;
         case 1:
-          if (st !== 'HEADER') throw parseError('Expected HEADER;', lineAt(text, s));
+          if (st !== 'HEADER') throw parseError('Expected HEADER;', where());
           state = 2;
           return;
         case 2:
           if (st === 'ENDSEC') { state = 3; return; }
-          if (st.indexOf('(') <= 0 || st.charCodeAt(st.length - 1) !== CLOSE) {
-            throw parseError('Bad header record', lineAt(text, s));
-          }
+          if (st.indexOf('(') <= 0 || st.charCodeAt(st.length - 1) !== CLOSE) throw parseError('Bad header record', where());
           header.push(st);
           return;
         case 3:
           if (st === 'DATA' || st.startsWith('DATA(')) {
-            if (dataSections++ > 0) throw parseError('Only one DATA section is supported', lineAt(text, s));
+            if (dataSections++ > 0) throw parseError('Only one DATA section is supported', where());
             dataParams = st.slice(4);
             state = 4;
             return;
           }
           if (st === 'END-ISO-10303-21') { state = 5; return; }
-          throw parseError('Expected DATA; or END-ISO-10303-21;', lineAt(text, s));
+          throw parseError('Expected DATA; or END-ISO-10303-21;', where());
         default:
           if (st === 'ENDSEC') { state = 3; return; }
-          throw parseError('Expected an entity instance or ENDSEC;', lineAt(text, s));
+          throw parseError('Expected an entity instance or ENDSEC;', where());
       }
     }
 
@@ -173,6 +301,8 @@
         const k = text.indexOf('\n');
         if (k >= 0) eol = k > 0 && text.charCodeAt(k - 1) === 13 ? '\r\n' : '\n';
       }
+      pushNo++;
+      curText = text; curSrc = -1; curLine = line;
       const n = text.length;
       let i = 0;
       outer: while (state !== 5) {
@@ -196,6 +326,7 @@
         statement(text, i, e, scanDirty);
         i = e + 1;
       }
+      curText = null;
       if (state === 5) { carry = ''; return; }
       for (let k = text.indexOf('\n'); k >= 0 && k < i; k = text.indexOf('\n', k + 1)) line++;
       carry = i >= n ? '' : text.slice(i);
@@ -207,7 +338,15 @@
         throw parseError('Missing END-ISO-10303-21;', line);
       }
       if (dataParams === null) throw parseError('Missing DATA section', line);
-      return { header, entities, dataParams, eol: eol || '\n', maxId };
+      if (cap === 0) grow(0);
+      const fit = (a) => (a.length > count * 1.1 + 1024 ? a.slice(0, count) : a.subarray(0, count));
+      const S = { srcs, src: src === null ? null : fit(src), ids: fit(ids), starts: fit(starts), ends: fit(ends),
+        flags: fit(flags), dirty, table: null, perm: null, count, eol: eol || '\n', maxId };
+      finishStore(S, (i) => {
+        const k = S.src === null ? 0 : S.src[i];
+        return srcs.length === 0 ? line : lineAt(srcs[k], S.starts[i], srcLines[k]);
+      });
+      return { header, dataParams, eol: S.eol, maxId, store: S, entities: entityView(S) };
     }
 
     return { push, end };
@@ -216,13 +355,16 @@
   /**
    * Parses a STEP file into a model (rules 2).
    * @param {string} text
-   * @returns {Model} {header: string[], entities: Map<number, string>, dataParams: string, eol: string, maxId: number}
+   * @returns {Model} {header: string[], dataParams, eol, maxId, store, entities}; `entities` is a read-only Map-like
+   *   view (get, has, size, keys, values, entries, forEach) from id to canonical record.
    */
   function parse(text) {
     const p = createParser();
     p.push(text);
     return p.end();
   }
+
+  // ------------------------------------------------------------------------------------------------ records
 
   /** Splits the parenthesised list s[open] .. s[close] into its top-level items. */
   function splitTop(s, open, close) {
@@ -282,8 +424,14 @@
     }
   }
 
-  /** The record with every reference #n that `map` holds replaced by #map(n); strings are left alone (rules 4.3). */
+  let rewrote = false;
+
+  /**
+   * The record with every reference #n that `map` holds replaced by #map(n); strings are left alone (rules 4.3).
+   * Sets `rewrote` when anything was replaced.
+   */
   function rewriteRefs(rec, map) {
+    rewrote = false;
     if (rec.indexOf('#') < 0) return rec;
     const n = rec.length;
     let out = null, seg = 0;
@@ -308,7 +456,9 @@
         j = k - 1;
       }
     }
-    return out === null ? rec : out + rec.slice(seg);
+    if (out === null) return rec;
+    rewrote = true;
+    return out + rec.slice(seg);
   }
 
   function isRef(tok) {
@@ -405,24 +555,101 @@
     if (typeof x === 'string') {
       try { return parse(x); } catch (e) { e.message = name + ': ' + e.message; e.input = name; throw e; }
     }
-    if (x && x.entities instanceof Map && Array.isArray(x.header)) {
-      if (typeof x.maxId !== 'number') {
-        let m = 0;
-        for (const id of x.entities.keys()) if (id > m) m = id;
-        return Object.assign({}, x, { maxId: m });
-      }
-      return x;
-    }
+    if (x && x.store && Array.isArray(x.header)) return x;
+    if (x && Object.prototype.toString.call(x.entities) === '[object Map]' && Array.isArray(x.header)) return fromMap(x);
     throw new TypeError(name + ': expected STEP text or a parsed model');
   }
+
+  // ------------------------------------------------------------------------------------------------ output
+
+  /** Collects output in chunks of about 1 MB; long slices of a source are kept as chunks of their own. */
+  function createWriter(eol) {
+    const chunks = [], sep = ';' + eol;
+    let parts = [], len = 0;
+    const flush = () => { if (parts.length > 0) { chunks.push(parts.join('')); parts = []; len = 0; } };
+    return {
+      line(s) { parts.push(s, eol); len += s.length + 2; if (len >= CHUNK) flush(); },
+      entity(id, rec) { parts.push('#', id, '=', rec, sep); len += rec.length + 12; if (len >= CHUNK) flush(); },
+      raw(s) {
+        if (s.length >= CHUNK) { flush(); chunks.push(s); return; }
+        parts.push(s); len += s.length;
+        if (len >= CHUNK) flush();
+      },
+      end() { flush(); return chunks; }
+    };
+  }
+
+  function digitCount(id) { let d = 1; while (id >= 10) { id = Math.floor(id / 10); d++; } return d; }
+
+  /**
+   * Writes the header, then base's entities in ascending id order with `decision(i)` and `record(i, id)`, interleaved
+   * with the added entities `adds` (sorted by id), then the trailer (rules 10).
+   */
+  function writeFile(header, dataParams, eol, S, decision, record, adds, addRecord) {
+    const w = createWriter(eol);
+    w.line('ISO-10303-21;');
+    w.line('HEADER;');
+    for (const h of header) w.line(h + ';');
+    w.line('ENDSEC;');
+    w.line('DATA' + (dataParams || '') + ';');
+    const spans = S.eol === eol, flags = S.flags, ends = S.ends;
+    let first = -1, last = -1, srcNo = -1, a = 0;
+    const flushSpan = () => {
+      if (first < 0) return;
+      const text = S.srcs[srcNo], start = S.starts[first] - 2 - digitCount(S.ids[first]);
+      w.raw(text.slice(start, ends[last] + 1 + eol.length));
+      first = -1;
+    };
+    const emit = (i, id) => {
+      while (a < adds.length && adds[a].id < id) { flushSpan(); w.entity(adds[a].id, addRecord(adds[a])); a++; }
+      const d = decision(i);
+      if (d === DELETED || d === EXCLUDED) return;
+      if (d === BASE && spans && (flags[i] & CLEAN) !== 0) {
+        const k = S.src === null ? 0 : S.src[i];
+        if (first >= 0 && i === last + 1 && k === srcNo) { last = i; return; }
+        flushSpan();
+        first = last = i; srcNo = k;
+        return;
+      }
+      flushSpan();
+      w.entity(id, record(i, id, d));
+    };
+    if (S.table !== null) {
+      const table = S.table;
+      for (let id = 0; id < table.length; id++) { const i = table[id]; if (i >= 0) emit(i, id); }
+    } else {
+      for (let k = 0; k < S.count; k++) { const i = S.perm === null ? k : S.perm[k]; emit(i, S.ids[i]); }
+    }
+    flushSpan();
+    for (; a < adds.length; a++) w.entity(adds[a].id, addRecord(adds[a]));
+    w.line('ENDSEC;');
+    w.line('END-ISO-10303-21;');
+    return w.end();
+  }
+
+  /**
+   * Writes a model as STEP text in canonical form, entities in ascending id order (rules 10).
+   * @param {Model} model
+   * @param {{chunks?: boolean}} [options] chunks: return an array of strings instead of one string
+   * @returns {string|string[]}
+   */
+  function serialize(model, options) {
+    const m = model.store ? model : fromMap(model);
+    const S = m.store;
+    const chunks = writeFile(m.header, m.dataParams, m.eol || S.eol, S, () => BASE, (i) => recAt(S, i), [], null);
+    return options && options.chunks ? chunks : chunks.join('');
+  }
+
+  // ------------------------------------------------------------------------------------------------ merge
 
   /**
    * Three-way merge of base, ours and theirs (rules 3-10).
    * @param {string|Model} baseIn
    * @param {string|Model} oursIn
    * @param {string|Model} theirsIn
-   * @param {{renumber?: 'ours'|'theirs', setMerge?: boolean, partial?: boolean}} [options]
-   * @returns {{ok: boolean, text: string|null, conflicts: Conflict[], stats: object}}
+   * @param {{renumber?: 'ours'|'theirs', setMerge?: boolean, partial?: boolean, chunks?: boolean}} [options]
+   *   chunks: return the output as `chunks`, an array of strings (for a Blob or a stream), and `text` as null
+   * @returns {{ok: boolean, text: string|null, chunks?: string[]|null, conflicts: Conflict[], stats: object}}
    */
   function merge(baseIn, oursIn, theirsIn, options) {
     const opt = options || {};
@@ -430,12 +657,14 @@
     const B = asModel(baseIn, 'base'), O = asModel(oursIn, 'ours'), T = asModel(theirsIn, 'theirs');
     const t1 = now();
     const setMerge = opt.setMerge !== false, partial = opt.partial === true, renumberOurs = opt.renumber !== 'theirs';
-    const bE = B.entities, oE = O.entities, tE = T.entities;
-    const rE = renumberOurs ? oE : tE, kE = renumberOurs ? tE : oE;
+    const SB = B.store, SO = O.store, ST = T.store;
+    const SR = renumberOurs ? SO : ST, SK = renumberOurs ? ST : SO;
     const conflicts = [], conflictIds = new Set();
     const counts = { attributeMerges: 0, setMerges: 0 };
-    const side = { ours: { entities: oE.size, added: 0, changed: 0, deleted: 0 },
-      theirs: { entities: tE.size, added: 0, changed: 0, deleted: 0 } };
+    const side = { ours: { entities: SO.count, added: 0, changed: 0, deleted: 0 },
+      theirs: { entities: ST.count, added: 0, changed: 0, deleted: 0 } };
+    const oRec = (id) => { const j = indexOf(SO, id); return j < 0 ? undefined : recAt(SO, j); };
+    const tRec = (id) => { const j = indexOf(ST, id); return j < 0 ? undefined : recAt(ST, j); };
 
     function addConflict(c) {
       conflicts.push(c);
@@ -473,94 +702,101 @@
       return bs.type + '(' + attrs.join(',') + ')';
     }
 
-    // The decision for one record present in base (rules 5.1 and 6); oc and tc tell whether ours and theirs changed it.
-    // Returns the record to write, undefined when it is deleted, or null when it is in conflict and left out.
-    function decide(section, id, b, o, t, oRaw, tRaw, oc, tc) {
-      if (o === undefined || t === undefined) {
-        if (o === undefined && t === undefined) return undefined;
-        if (!(o === undefined ? tc : oc)) return undefined;
-        addConflict({ kind: 'delete-modify', section, id, entity: typeOf(b), attribute: null, ref: null, base: b,
-          ours: oRaw === undefined ? null : oRaw, theirs: tRaw === undefined ? null : tRaw });
-        return partial ? b : null;
-      }
-      if (!oc) return t;
-      if (!tc || o === t) return o;
-      return mergeAttributes(section, id, b, o, t, oRaw, tRaw);
-    }
-
     // 1. Additions, collisions and renumbering (rules 4).
     const addedO = [], addedT = [];
-    for (const id of oE.keys()) if (!bE.has(id)) addedO.push(id);
-    for (const id of tE.keys()) if (!bE.has(id)) addedT.push(id);
+    for (let j = 0; j < SO.count; j++) if (indexOf(SB, SO.ids[j]) < 0) addedO.push(j);
+    for (let j = 0; j < ST.count; j++) if (indexOf(SB, ST.ids[j]) < 0) addedT.push(j);
     side.ours.added = addedO.length;
     side.theirs.added = addedT.length;
     const addedR = renumberOurs ? addedO : addedT;
     let map = null, inverse = null;
-    for (const id of addedR) {
-      const k = kE.get(id);
-      if (k !== undefined && k !== rE.get(id)) { map = new Map(); break; }
+    for (const j of addedR) {
+      const id = SR.ids[j], k = indexOf(SK, id);
+      if (k >= 0 && recAt(SK, k) !== recAt(SR, j)) { map = new Map(); break; }
     }
     if (map !== null) {
       inverse = new Map();
-      const ids = Float64Array.from(addedR).sort();
-      let next = Math.max(B.maxId, (renumberOurs ? T : O).maxId) + 1;
+      const ids = Float64Array.from(addedR, (j) => SR.ids[j]).sort();
+      let next = Math.max(SB.maxId, SK.maxId) + 1;
       for (const id of ids) { map.set(id, next); inverse.set(next, id); next++; }
     }
 
-    // 2. Records present in base (rules 5 and 6).
-    const out = new Map();
-    const touched = []; // ids of output records that a side added or changed (rules 7)
-    let deletions = 0;
-    bE.forEach((b, id) => {
-      const oRaw = oE.get(id), tRaw = tE.get(id);
+    // 2. Records present in base (rules 5 and 6): one decision per base entity.
+    const nB = SB.count, decision = new Uint8Array(nB), strings = new Map(), touched = [];
+    let deletions = 0, kept = 0;
+    for (let i = 0; i < nB; i++) {
+      const id = SB.ids[i], b = recAt(SB, i);
+      const oRaw = oRec(id), tRaw = tRec(id);
       const oc = oRaw !== undefined && oRaw !== b, tc = tRaw !== undefined && tRaw !== b;
       if (oRaw === undefined) side.ours.deleted++; else if (oc) side.ours.changed++;
       if (tRaw === undefined) side.theirs.deleted++; else if (tc) side.theirs.changed++;
-      let o = oRaw, t = tRaw;
+      if (!oc && !tc && oRaw !== undefined && tRaw !== undefined) { kept++; continue; } // decision BASE
+      let o = oRaw, t = tRaw, oNew = false, tNew = false;
       if (map !== null) {
-        if (renumberOurs) { if (oc) o = rewriteRefs(o, map); } else if (tc) t = rewriteRefs(t, map);
+        if (renumberOurs) { if (oc) { o = rewriteRefs(o, map); oNew = rewrote; } }
+        else if (tc) { t = rewriteRefs(t, map); tNew = rewrote; }
       }
-      const r = decide('data', id, b, o, t, oRaw, tRaw, oc, tc);
-      if (r === undefined) deletions++;
-      else if (r !== null) {
-        out.set(id, r);
-        if (oc || tc) touched.push(id);
+      if (o === undefined || t === undefined) {
+        if (o === undefined && t === undefined) { decision[i] = DELETED; deletions++; continue; }
+        if (!(o === undefined ? tc : oc)) { decision[i] = DELETED; deletions++; continue; }
+        addConflict({ kind: 'delete-modify', section: 'data', id, entity: typeOf(b), attribute: null, ref: null, base: b,
+          ours: oRaw === undefined ? null : oRaw, theirs: tRaw === undefined ? null : tRaw });
+        decision[i] = partial ? BASE : EXCLUDED;
+        if (partial) { kept++; touched.push(i); }
+        continue;
       }
-    });
+      kept++;
+      touched.push(i);
+      if (!oc) { if (tNew) { strings.set(i, t); decision[i] = STRING; } else decision[i] = THEIRS; continue; }
+      if (!tc || o === t) { if (oNew) { strings.set(i, o); decision[i] = STRING; } else decision[i] = OURS; continue; }
+      const m = mergeAttributes('data', id, b, o, t, oRaw, tRaw);
+      if (m === null) { decision[i] = EXCLUDED; kept--; touched.pop(); } else { strings.set(i, m); decision[i] = STRING; }
+    }
+    const baseRecord = (i, id, d) => {
+      if (d === STRING) return strings.get(i);
+      if (d === OURS) return oRec(id);
+      if (d === THEIRS) return tRec(id);
+      return recAt(SB, i);
+    };
 
-    // 3. Added records (rules 4).
-    for (const id of addedO) {
-      const rec = oE.get(id), to = renumberOurs && map !== null ? map.get(id) : id;
-      out.set(to, to === id ? rec : rewriteRefs(rec, map));
-      touched.push(to);
+    // 3. Added records (rules 4), sorted by their output id.
+    const adds = [];
+    for (const j of addedO) {
+      const id = SO.ids[j];
+      adds.push({ id: renumberOurs && map !== null ? map.get(id) : id, store: SO, j, rewrite: renumberOurs && map !== null });
     }
-    for (const id of addedT) {
-      const rec = tE.get(id), to = !renumberOurs && map !== null ? map.get(id) : id;
-      if (to === id && out.has(id)) continue; // shared identical addition, written once
-      out.set(to, to === id ? rec : rewriteRefs(rec, map));
-      touched.push(to);
+    for (const j of addedT) {
+      const id = ST.ids[j];
+      if (!renumberOurs && map !== null) adds.push({ id: map.get(id), store: ST, j, rewrite: true });
+      else if (map !== null || indexOf(SO, id) < 0) adds.push({ id, store: ST, j, rewrite: false });
+      // otherwise a shared identical addition, written once
     }
+    adds.sort((x, y) => x.id - y.id);
+    const addRecord = (x) => (x.rewrite ? rewriteRefs(recAt(x.store, x.j), map) : recAt(x.store, x.j));
 
     // 4. References to deleted entities, in records that a side added or changed (rules 7).
     if (deletions > 0) {
       const seen = new Set();
-      for (const id of touched) {
+      const check = (id, rec, report) => forEachRef(rec, (ref, attr) => {
+        const j = indexOf(SB, ref);
+        if (j < 0 || decision[j] !== DELETED || conflictIds.has(ref)) return;
+        const key = id + ' ' + attr + ' ' + ref;
+        if (seen.has(key)) return;
+        seen.add(key);
+        const v = report();
+        conflicts.push({ kind: 'reference-to-deleted', section: 'data', id: v.id, entity: typeOf(rec), attribute: attr,
+          ref, base: attrOf(v.b, attr), ours: attrOf(v.o, attr), theirs: attrOf(v.t, attr) });
+      });
+      for (const i of touched) {
+        const id = SB.ids[i];
         if (conflictIds.has(id)) continue;
-        const rec = out.get(id);
-        forEachRef(rec, (ref, attr) => {
-          if (out.has(ref) || !bE.has(ref) || conflictIds.has(ref)) return;
-          const key = id + ' ' + attr + ' ' + ref;
-          if (seen.has(key)) return;
-          seen.add(key);
-          let reportId = id, b = null, o = null, t = null;
-          if (bE.has(id)) { b = bE.get(id); o = oE.get(id) || null; t = tE.get(id) || null; }
-          else if (inverse !== null && inverse.has(id)) {
-            reportId = inverse.get(id);
-            if (renumberOurs) o = oE.get(reportId); else t = tE.get(reportId);
-          } else if (map !== null) { if (renumberOurs) t = tE.get(id); else o = oE.get(id); }
-          else { o = oE.get(id) || null; t = tE.get(id) || null; }
-          conflicts.push({ kind: 'reference-to-deleted', section: 'data', id: reportId, entity: typeOf(rec), attribute: attr,
-            ref, base: attrOf(b, attr), ours: attrOf(o, attr), theirs: attrOf(t, attr) });
+        check(id, baseRecord(i, id, decision[i]), () => ({ id, b: recAt(SB, i), o: oRec(id) || null, t: tRec(id) || null }));
+      }
+      for (const x of adds) {
+        check(x.id, addRecord(x), () => {
+          const orig = x.store.ids[x.j], rec = recAt(x.store, x.j);
+          if (x.store === SO) return { id: orig, b: null, o: rec, t: map === null && indexOf(ST, orig) >= 0 ? tRec(orig) : null };
+          return { id: orig, b: null, o: map === null && indexOf(SO, orig) >= 0 ? oRec(orig) : null, t: rec };
         });
       }
     }
@@ -570,8 +806,17 @@
     const header = [];
     for (const key of hb.keys) {
       const b = hb.map.get(key), o = ho.map.get(key), t = ht.map.get(key);
-      const r = decide('header', key, b, o, t, o, t, o !== undefined && o !== b, t !== undefined && t !== b);
-      if (r !== undefined && r !== null) header.push(r);
+      const oc = o !== undefined && o !== b, tc = t !== undefined && t !== b;
+      if (o === undefined || t === undefined) {
+        if (o === undefined && t === undefined) continue;
+        if (!(o === undefined ? tc : oc)) continue;
+        addConflict({ kind: 'delete-modify', section: 'header', id: key, entity: typeOf(b), attribute: null, ref: null, base: b,
+          ours: o === undefined ? null : o, theirs: t === undefined ? null : t });
+        if (partial) header.push(b);
+        continue;
+      }
+      const r = !oc ? t : !tc || o === t ? o : mergeAttributes('header', key, b, o, t, o, t);
+      if (r !== null) header.push(r);
     }
     const addedKeys = [];
     for (const key of ho.keys) if (!hb.map.has(key)) addedKeys.push(key);
@@ -590,9 +835,13 @@
     if (partial && conflicts.length > 0) {
       const work = [];
       const restore = (ref) => {
-        if (!out.has(ref) && bE.has(ref)) { const r = bE.get(ref); out.set(ref, r); work.push(r); }
+        const j = indexOf(SB, ref);
+        if (j >= 0 && decision[j] === DELETED) { decision[j] = BASE; kept++; work.push(recAt(SB, j)); }
       };
-      for (const id of conflictIds) { const r = out.get(id); if (r !== undefined) forEachRef(r, restore); }
+      for (const id of conflictIds) {
+        const i = indexOf(SB, id);
+        if (i >= 0) forEachRef(baseRecord(i, id, decision[i]), restore);
+      }
       for (const c of conflicts) if (c.kind === 'reference-to-deleted') restore(c.ref);
       while (work.length > 0) forEachRef(work.pop(), restore);
     }
@@ -600,41 +849,24 @@
     conflicts.sort(compareConflicts);
     const t2 = now();
     const ok = conflicts.length === 0;
-    const text = ok || partial ? serialize({ header, entities: out, dataParams: B.dataParams, eol: B.eol }) : null;
+    let chunks = null;
+    if (ok || partial) {
+      chunks = writeFile(header, B.dataParams, B.eol, SB, (i) => decision[i], baseRecord, adds, addRecord);
+    }
+    const text = chunks === null || opt.chunks ? null : chunks.join('');
     const t3 = now();
-    return {
+    const result = {
       ok, text, conflicts,
       stats: {
-        base: { entities: bE.size }, ours: side.ours, theirs: side.theirs,
+        base: { entities: nB }, ours: side.ours, theirs: side.theirs,
         renumbered: map === null ? 0 : map.size, renumberedSide: map === null ? null : (renumberOurs ? 'ours' : 'theirs'),
-        merged: { entities: out.size }, attributeMerges: counts.attributeMerges, setMerges: counts.setMerges,
+        merged: { entities: kept + adds.length }, attributeMerges: counts.attributeMerges, setMerges: counts.setMerges,
         conflicts: conflicts.length,
         ms: { parse: Math.round(t1 - t0), merge: Math.round(t2 - t1), serialize: Math.round(t3 - t2) }
       }
     };
-  }
-
-  /**
-   * Writes a model as STEP text in canonical form, entities in ascending id order (rules 10).
-   * @param {Model} model
-   * @returns {string}
-   */
-  function serialize(model) {
-    const eol = model.eol || '\n', E = model.entities, header = model.header;
-    const ids = Float64Array.from(E.keys());
-    for (let i = 1; i < ids.length; i++) if (ids[i - 1] > ids[i]) { ids.sort(); break; }
-    const parts = new Array(ids.length + header.length + 7);
-    let p = 0;
-    parts[p++] = 'ISO-10303-21;';
-    parts[p++] = 'HEADER;';
-    for (const h of header) parts[p++] = h + ';';
-    parts[p++] = 'ENDSEC;';
-    parts[p++] = 'DATA' + (model.dataParams || '') + ';';
-    for (let i = 0; i < ids.length; i++) parts[p++] = '#' + ids[i] + '=' + E.get(ids[i]) + ';';
-    parts[p++] = 'ENDSEC;';
-    parts[p++] = 'END-ISO-10303-21;';
-    parts[p++] = '';
-    return parts.join(eol);
+    if (opt.chunks) result.chunks = chunks;
+    return result;
   }
 
   root.IfcMerge = Object.freeze({ version: VERSION, parse, createParser, merge, serialize, splitRecord });
