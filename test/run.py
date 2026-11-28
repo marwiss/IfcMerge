@@ -130,6 +130,15 @@ def run_case(folder: Path):
     for size in (1, 13, 4096):
         check(f'chunked parse ({size})', M.serialize(chunked_model(ours, size)) == M.serialize(M.parse(ours)))
 
+    # The DATA section read in small pieces (as a large file is, in pieces of 32 MB) gives the same model.
+    whole, piece = M.serialize(M.parse(ours)), M.core._FAST_PIECE
+    for size in (64, 257, 4096):
+        M.core._FAST_PIECE = size
+        try:
+            check(f'data section in pieces ({size})', M.serialize(M.parse(ours)) == whole)
+        finally:
+            M.core._FAST_PIECE = piece
+
     # Models read in chunks merge like texts.
     cm = M.merge(chunked_model(base, 13), chunked_model(ours, 13), chunked_model(theirs, 13), **opts)
     check('merge of chunk-read models', cm['text'] == r['text'] and dumps(cm['conflicts']) == dumps(r['conflicts']),

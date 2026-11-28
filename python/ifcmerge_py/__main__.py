@@ -21,7 +21,7 @@ import os
 import sys
 import tempfile
 
-from .core import VERSION, ParseError, merge
+from .core import VERSION, ParseError, merge, parse_input
 
 EXIT_MERGED, EXIT_CONFLICTS, EXIT_ERROR = 0, 1, 2
 
@@ -80,20 +80,21 @@ def _fail(args, code: str, message: str, input_=None, line=None) -> int:
 
 def main(argv=None) -> int:
     args = _arguments(argv)
-    texts = {}
+    models = []
     for name in ('base', 'ours', 'theirs'):
         try:
             with open(getattr(args, name), 'rb') as f:
-                texts[name] = f.read()
+                text = f.read()
         except OSError as e:
             return _fail(args, 'IFCMERGE_IO', f'{name}: cannot read {getattr(args, name)}: {e.strerror or e}', name)
-    try:
-        r = merge(texts['base'], texts['ours'], texts['theirs'], renumber=args.renumber,
-                  set_merge=not args.no_set_merge, resolve_owner_history=not args.no_resolve_owner_history,
-                  partial=args.partial)
-    except ParseError as e:
-        return _fail(args, e.code, str(e), e.input, e.line)
-    del texts
+        try:
+            models.append(parse_input(text, name))  # each text is let go as soon as it is read into a model
+        except ParseError as e:
+            return _fail(args, e.code, str(e), e.input, e.line)
+        del text
+    r = merge(*models, renumber=args.renumber, set_merge=not args.no_set_merge,
+              resolve_owner_history=not args.no_resolve_owner_history, partial=args.partial)
+    del models
     try:
         if r['text'] is not None:
             _write_atomically(args.merged, r['text'])

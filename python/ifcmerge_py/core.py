@@ -233,29 +233,47 @@ _REC = rb"[A-Za-z0-9_]*\([^;'/\x00-\x20]*(?:'[^']*'[^;'/\x00-\x20]*)*\)"
 _STMT = re.compile(rb"[\x00-\x20]*(#([1-9][0-9]*|0)=" + _REC + rb";)")
 
 
+_FAST_PIECE = 32 << 20
+
+
 def _fast_data(data: bytes, i: int, eol: bytes):
-    """Reads the DATA section in one step when every statement in it is already canonical and has no comment: one
-    regular expression finds the statements, and a check proves that nothing but whitespace lies between them.
-    Returns (statements, ids, end) or None, in which case the statements are read one by one."""
+    """Reads the DATA section without stepping through it when every statement in it is already canonical and has
+    no comment: one regular expression finds the statements, and a check proves that nothing but whitespace lies
+    between them. The section is read in pieces of about 32 MB, cut after a statement that ends its line, so that the
+    working memory stays small beside the result. Returns (statements, ids, end) or None, in which case the
+    statements are read one by one."""
     end = data.rfind(b'END-ISO-10303-21;')
     end = data.rfind(b'ENDSEC', i, end) if end >= 0 else -1
     if end < 0:
         return None
-    found = _STMT.findall(data, i, end)
-    if not found:
-        return None
-    stmts = list(map(itemgetter(0), found))
-    ids = array('q', map(int, map(itemgetter(1), found)))
-    del found
-    first = data.find(b'#', i, end)
-    joined = eol.join(stmts)
-    ok = (not data[i:first].translate(None, WHITESPACE) and data.startswith(joined, first)
-          and not data[first + len(joined):end].translate(None, WHITESPACE))
-    del joined
-    if not ok:  # not one statement per line: count the bytes that are not whitespace instead
-        inside = sum(map(len, map(lambda s: s.translate(None, WHITESPACE), stmts)))
-        ok = len(data[i:end].translate(None, WHITESPACE)) == inside
-    return (stmts, ids, end) if ok else None
+    stmts, ids, cut_at = [], array('q'), b';' + eol
+    while i < end:
+        cut = end
+        if end - i > _FAST_PIECE:
+            cut = data.rfind(cut_at, i, i + _FAST_PIECE) + len(cut_at)
+            if cut < len(cut_at):  # no statement ends a line in this piece
+                return None
+        found = _STMT.findall(data, i, cut)
+        part = list(map(itemgetter(0), found))
+        if not _only_statements(data, i, cut, part, eol):
+            return None
+        stmts += part
+        ids.extend(map(int, map(itemgetter(1), found)))
+        i = cut
+    return (stmts, ids, end) if stmts else None
+
+
+def _only_statements(data: bytes, a: int, b: int, stmts: list, eol: bytes) -> bool:
+    """Whether data[a:b] holds the statements found in it and, between them, nothing but whitespace."""
+    first = data.find(b'#', a, b)
+    if stmts and first >= 0:
+        joined = eol.join(stmts)  # one statement per line, the usual layout
+        if (data.startswith(joined, first) and not data[a:first].translate(None, WHITESPACE)
+                and not data[first + len(joined):b].translate(None, WHITESPACE)):
+            return True
+    # Any other layout: the bytes that are not whitespace must all lie inside the statements.
+    inside = sum(map(len, map(lambda s: s.translate(None, WHITESPACE), stmts)))
+    return len(data[a:b].translate(None, WHITESPACE)) == inside
 
 
 class _Parser:
@@ -585,7 +603,9 @@ def _conflict_key(c):
             c['ours'] is None)
 
 
-def _as_model(x, name) -> Model:
+def parse_input(x, name: str) -> Model:
+    """The model of one of merge's inputs (STEP text or an already parsed model); a parse error names the input:
+    `name` is 'base', 'ours' or 'theirs'."""
     if isinstance(x, (str, bytes, bytearray)):
         try:
             return parse(x)
@@ -633,7 +653,7 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
     given as str, and None when the merge fails (unless partial).
     """
     t0 = time.perf_counter()
-    B, O, T = _as_model(base, 'base'), _as_model(ours, 'ours'), _as_model(theirs, 'theirs')
+    B, O, T = parse_input(base, 'base'), parse_input(ours, 'ours'), parse_input(theirs, 'theirs')
     t1 = time.perf_counter()
     renumber_ours = renumber != 'theirs'
     SR, SK = (O, T) if renumber_ours else (T, O)
