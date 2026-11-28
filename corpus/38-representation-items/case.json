@@ -23,7 +23,6 @@
     ]
   ],
   "ifcmerge": {
-    "agrees": null,
-    "reason": "No reference result yet."
+    "agrees": true
   }
 }

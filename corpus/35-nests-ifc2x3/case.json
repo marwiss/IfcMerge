@@ -5,7 +5,7 @@
   "conflicts": [],
   "renumbered": [],
   "ifcmerge": {
-    "agrees": null,
-    "reason": "No reference result yet."
+    "agrees": false,
+    "reason": "ifcmerge fails on the members of the nesting relationship. In IFC2X3 IfcRelNests.RelatedObjects is a SET, a membership set, so the two additions merge (rules 5.4)."
   }
 }

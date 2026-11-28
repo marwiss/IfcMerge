@@ -1,0 +1,20 @@
+1
+{
+  "conflicts": [
+    {
+      "attribute_index": 3,
+      "base_value": "(#77)",
+      "entity_class": "IFCPHYSICALCOMPLEXQUANTITY",
+      "entity_id": 78,
+      "local_value": "(#77,#80)",
+      "message": "Attribute conflict in both local and remote (prioritising remote)",
+      "original_local_id": 78,
+      "original_remote_id": 78,
+      "remote_value": "(#77,#79)",
+      "selected_value": "(#77,#79)",
+      "type": "attribute_conflict"
+    }
+  ],
+  "message": "Merge failed due to conflicts",
+  "status": "failed"
+}

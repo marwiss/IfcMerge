@@ -726,16 +726,14 @@ const IFCMERGE = {
   '31-rewritten': 'ifcmerge reads the moved ids as deletions and changes and fails on them one by one (delete-modify and references to deleted instances). A side written anew is one conflict on the whole file (rules 9.5).',
   '32-schema-change': 'ifcmerge merges and writes base\'s schema, so ours\' change of schema is dropped without a word. A schema change is a conflict on the whole file (rules 8, 9.5).',
   '33-globalid-change': 'ifcmerge merges and takes ours\' new GlobalId for wall 2. A GlobalId changed on one side reads as another instance on the same id: a conflict on the entity (rules 5.1).',
-  '34-duplicate-globalid': 'ifcmerge merges and writes both walls with the same GlobalId, which is not valid IFC. Two records from different sides with one GlobalId are a conflict (rules 9.6).'
+  '34-duplicate-globalid': 'ifcmerge merges and writes both walls with the same GlobalId, which is not valid IFC. Two records from different sides with one GlobalId are a conflict (rules 9.6).',
+  '35-nests-ifc2x3': 'ifcmerge fails on the members of the nesting relationship. In IFC2X3 IfcRelNests.RelatedObjects is a SET, a membership set, so the two additions merge (rules 5.4).',
+  '37-complex-quantity': 'ifcmerge fails on the quantities of the physical complex quantity. HasQuantities is a membership set in the schema, so the two additions merge (rules 5.4).'
 };
 // Cases without a reference result from ifcmerge, and why.
 const NO_REFERENCE = {
   '22-id-floor': 'ifcmerge has no id floor, so it cannot be run on this case as it is meant.',
-  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.',
-  '35-nests-ifc2x3': 'No reference result yet.',
-  '36-nests-ifc4': 'No reference result yet.',
-  '37-complex-quantity': 'No reference result yet.',
-  '38-representation-items': 'No reference result yet.'
+  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.'
 };
 
 fs.mkdirSync(OUT, { recursive: true });

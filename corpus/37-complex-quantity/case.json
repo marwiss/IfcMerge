@@ -10,7 +10,7 @@
     ]
   ],
   "ifcmerge": {
-    "agrees": null,
-    "reason": "No reference result yet."
+    "agrees": false,
+    "reason": "ifcmerge fails on the quantities of the physical complex quantity. HasQuantities is a membership set in the schema, so the two additions merge (rules 5.4)."
   }
 }

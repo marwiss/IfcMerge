@@ -1,0 +1,20 @@
+1
+{
+  "conflicts": [
+    {
+      "attribute_index": 4,
+      "base_value": "(#36)",
+      "entity_class": "IFCSHAPEREPRESENTATION",
+      "entity_id": 37,
+      "local_value": "(#36,#78)",
+      "message": "Attribute conflict in both local and remote (prioritising remote)",
+      "original_local_id": 37,
+      "original_remote_id": 37,
+      "remote_value": "(#36,#77)",
+      "selected_value": "(#36,#77)",
+      "type": "attribute_conflict"
+    }
+  ],
+  "message": "Merge failed due to conflicts",
+  "status": "failed"
+}
