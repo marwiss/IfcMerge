@@ -118,17 +118,72 @@ function runCase(dir) {
   const pt = M.merge(base, ours, theirs, Object.assign({}, info.options, { partial: true }));
   check('chunks join to the text', ch.text === null && ch.chunks.join('') === pt.text);
 
-  // Reference results from ifcmerge, when present, are reported but do not fail the run.
-  const refIfc = path.join(dir, 'reference.ifc'), refTxt = path.join(dir, 'reference.txt');
-  if (fs.existsSync(refIfc)) {
-    const canon = M.serialize(Object.assign({}, M.parse(read('reference.ifc')), { eol }));
-    const same = info.expected === 'merged' && canon === read('expected.ifc');
-    console.log('  reference.ifc: ' + (same ? 'same as expected.ifc' : 'differs, ' + firstDiff(canon, info.expected === 'merged' ? read('expected.ifc') : '')));
-  } else if (fs.existsSync(refTxt)) {
-    console.log('  reference.txt: ifcmerge reported a failure' + (info.expected === 'conflict' ? ' (as expected)' : ' (we merge)'));
+  // Resolved owner history turns into the same attribute conflicts with resolveOwnerHistory: false.
+  if (r.resolved.length > 0) {
+    const off = M.merge(base, ours, theirs, Object.assign({}, info.options, { resolveOwnerHistory: false }));
+    const keys = (list) => json(list.map((c) => c.id + ' ' + c.attribute + ' ' + c.base + ' ' + c.ours + ' ' + c.theirs));
+    check('resolveOwnerHistory: false gives conflicts', !off.ok && keys(off.conflicts) === keys(r.resolved),
+      json(off.conflicts));
   }
 
+  compareWithIfcmerge(dir, info, r, eol);
   console.log(failures === before ? '  ok' : '  FAILED');
+}
+
+// ---------------------------------------------------------------------------------------------------- ifcmerge
+
+const tally = { agrees: [], differs: [], none: [] };
+
+/** Our conflicts and ifcmerge's, both as comparable keys (its attribute index counts from 1, ours from 0). */
+function oursKeys(conflicts) {
+  return conflicts.map((c) => (c.kind === 'reference-to-deleted' ? 'deleted #' + c.ref
+    : c.kind === 'attribute' ? 'attribute #' + c.id + ' ' + c.attribute : c.kind + ' #' + c.id)).filter((k, i, a) => a.indexOf(k) === i).sort();
+}
+function ifcmergeKeys(report) {
+  const kind = { attribute_conflict: 'attribute', entity_deleted_and_modified: 'delete-modify', class_changed: 'entity',
+    required_entity_deleted: 'deleted' };
+  return report.conflicts.map((c) => (c.type === 'attribute_conflict' ? 'attribute #' + c.entity_id + ' ' + (c.attribute_index - 1)
+    : (kind[c.type] || c.type) + ' #' + c.entity_id)).filter((k, i, a) => a.indexOf(k) === i).sort();
+}
+
+/**
+ * Compares our result with ifcmerge's reference result, when there is one: the same merged file (after reading both
+ * in canonical form), or a failure on the same conflicts. case.json says whether the case agrees or differs on purpose.
+ */
+function compareWithIfcmerge(dir, info, r, eol) {
+  const refIfc = path.join(dir, 'reference.ifc'), refTxt = path.join(dir, 'reference.txt');
+  const declared = info.ifcmerge || { agrees: null };
+  let agrees = null, detail = '';
+  if (fs.existsSync(refIfc)) {
+    const raw = fs.readFileSync(refIfc, 'utf8');
+    let canon = null;
+    try { canon = M.serialize(Object.assign({}, M.parse(raw), { eol })); } catch (e) { detail = 'reference.ifc does not read: ' + e.message; }
+    if (canon !== null) {
+      agrees = r.ok && canon === r.text;
+      detail = agrees ? (raw === r.text ? 'same file, byte for byte' : 'same file after canonical reading')
+        : r.ok ? 'different file, ' + firstDiff(canon, r.text).replace(': got ', ': ifcmerge ').replace(', expected ', ', we ')
+          : 'ifcmerge merges, we fail';
+    } else agrees = false;
+  } else if (fs.existsSync(refTxt)) {
+    const txt = fs.readFileSync(refTxt, 'utf8'), at = txt.indexOf('{');
+    const theirsKeys = at >= 0 ? ifcmergeKeys(JSON.parse(txt.slice(at))) : [];
+    if (r.ok) { agrees = false; detail = 'ifcmerge fails (' + theirsKeys.join(', ') + '), we merge'; }
+    else {
+      const ourKeys = oursKeys(r.conflicts);
+      agrees = json(ourKeys) === json(theirsKeys);
+      detail = agrees ? 'both fail on ' + ourKeys.join(', ') : 'both fail, ifcmerge on ' + theirsKeys.join(', ') + '; we on ' + ourKeys.join(', ');
+    }
+  }
+  if (agrees === null) {
+    tally.none.push(info.name);
+    console.log('  ifcmerge: no reference result yet');
+    return;
+  }
+  (agrees ? tally.agrees : tally.differs).push(info.name);
+  if (agrees) console.log('  ifcmerge: agrees (' + detail + ')');
+  else console.log('  ifcmerge: differs' + (declared.agrees === false ? ' on purpose' : '') + ' (' + detail + ')' +
+    (declared.reason ? '\n    reason: ' + declared.reason : ''));
+  check('ifcmerge ' + (declared.agrees ? 'agrees' : 'differs') + ' as case.json says', declared.agrees === agrees);
 }
 
 function parserChecks() {
@@ -172,5 +227,8 @@ function parserChecks() {
 parserChecks();
 const dirs = fs.readdirSync(CORPUS).filter((d) => fs.existsSync(path.join(CORPUS, d, 'case.json'))).sort();
 for (const d of dirs) runCase(path.join(CORPUS, d));
-console.log('\n' + dirs.length + ' cases, ' + checks + ' checks, ' + failures + ' failures');
+console.log('\nifcmerge reference: ' + tally.agrees.length + ' agree, ' + tally.differs.length + ' differ on purpose (' +
+  tally.differs.map((n) => n.slice(0, 2)).join(', ') + '), ' + tally.none.length + ' without a reference (' +
+  tally.none.map((n) => n.slice(0, 2)).join(', ') + ')');
+console.log(dirs.length + ' cases, ' + checks + ' checks, ' + failures + ' failures');
 process.exit(failures === 0 ? 0 : 1);

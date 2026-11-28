@@ -14,5 +14,8 @@
       "ours": "#78",
       "theirs": "#78"
     }
-  ]
+  ],
+  "ifcmerge": {
+    "agrees": true
+  }
 }

@@ -112,16 +112,16 @@ const add = (c) => cases.push(c);
 
 add({
   name: '01-add-wall-each-side',
-  description: 'Each side adds a wall to the storey; the added ids do not collide, so nothing is renumbered. Both add their wall to the same containment relationship, whose RelatedElements are merged as a set.',
+  description: 'Each side adds a wall to the storey, ours at #77-#86 and theirs at #90-#99. The ids do not collide, but both sides added entities, so ours is renumbered to #100-#109. Both add their wall to the same containment relationship, whose RelatedElements merge as a set, written in text order.',
   build(base) {
     const ours = clone(base), theirs = clone(base), exp = clone(base);
     wall(ours.e, 77, 20, 'Wall 4', 0, 9000);
     setAttr(ours, 60, 4, '(#39,#49,#59,#86)');
     wall(theirs.e, 90, 21, 'Wall 5', 4000, 0);
     setAttr(theirs, 60, 4, '(#39,#49,#59,#99)');
-    wall(exp.e, 77, 20, 'Wall 4', 0, 9000);
+    wall(exp.e, 100, 20, 'Wall 4', 0, 9000);
     wall(exp.e, 90, 21, 'Wall 5', 4000, 0);
-    setAttr(exp, 60, 4, '(#39,#49,#59,#86,#99)');
+    setAttr(exp, 60, 4, '(#109,#39,#49,#59,#99)');
     return { ours, theirs, expected: exp };
   }
 });
@@ -202,13 +202,15 @@ add({
 
 add({
   name: '07-delete-vs-change',
-  description: 'Ours deletes wall 3 (#50-#59); theirs renames it. Deleted on one side and changed on the other is a conflict.',
+  description: 'Ours deletes wall 3 (#50-#59); theirs renames it. Deleted on one side and changed on the other is a conflict, and the changed wall still needs its placement #52 and shape #58, which ours deleted: two references to deleted entities.',
   build(base) {
     const ours = clone(base), theirs = clone(base);
     del(ours, 50, 59);
     setAttr(ours, 60, 4, '(#39,#49)');
     setAttr(theirs, 59, 2, "'Wall 3 renamed'");
-    return { ours, theirs, conflicts: [conflict('delete-modify', 59, 'IFCWALL', null, base.e.get(59), null, theirs.e.get(59))] };
+    return { ours, theirs, conflicts: [conflict('delete-modify', 59, 'IFCWALL', null, base.e.get(59), null, theirs.e.get(59)),
+      conflict('reference-to-deleted', 59, 'IFCWALL', 5, '#52', null, '#52', 52),
+      conflict('reference-to-deleted', 59, 'IFCWALL', 6, '#58', null, '#58', 58)] };
   }
 });
 
@@ -401,16 +403,21 @@ add({
 
 add({
   name: '19-owner-history-conflict',
-  description: 'Both sides edit wall 2 and point it at a new owner history of their own (#77 on each side); ours renames it, theirs sets its description. The name and description merge; the owner history (attribute 1) is a conflict.',
+  description: 'Both sides edit wall 2 and point it at a new owner history of their own (#77 on each side); ours renames it, theirs sets its description. The name and description merge; the owner history (attribute 1) is resolved to theirs, the side that keeps its ids, and ours\' owner history stays in the file as #78.',
   build(base) {
-    const ours = clone(base), theirs = clone(base);
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
     ours.e.set(77, 'IFCOWNERHISTORY(#3,#4,$,.MODIFIED.,1793613600,#3,#4,1793527200)');
     setAttr(ours, 49, 1, '#77');
     setAttr(ours, 49, 2, "'Wall 2 (ours)'");
     theirs.e.set(77, 'IFCOWNERHISTORY(#3,#4,$,.MODIFIED.,1793700000,#3,#4,1793527200)');
     setAttr(theirs, 49, 1, '#77');
     setAttr(theirs, 49, 3, "'Checked'");
-    return { ours, theirs, conflicts: [conflict('attribute', 49, 'IFCWALL', 1, '#5', '#77', '#77')] };
+    exp.e.set(77, theirs.e.get(77));
+    exp.e.set(78, ours.e.get(77));
+    setAttr(exp, 49, 1, '#77');
+    setAttr(exp, 49, 2, "'Wall 2 (ours)'");
+    setAttr(exp, 49, 3, "'Checked'");
+    return { ours, theirs, expected: exp };
   }
 });
 
@@ -428,6 +435,29 @@ add({
   }
 });
 
+add({
+  name: '21-type-change-one-side',
+  description: 'Ours changes the type of wall #59 to IFCWALLSTANDARDCASE and theirs leaves it alone (theirs renames wall #49). A change on one side only is taken, also a type change.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    ours.e.set(59, base.e.get(59).replace('IFCWALL(', 'IFCWALLSTANDARDCASE('));
+    setAttr(theirs, 49, 2, "'Wall 2b'");
+    exp.e.set(59, ours.e.get(59));
+    setAttr(exp, 49, 2, "'Wall 2b'");
+    return { ours, theirs, expected: exp };
+  }
+});
+
+// What ifcmerge does with each case, as its reference results show (corpus/README.md), and why we differ where we do.
+const IFCMERGE = {
+  '09-renumber-references': 'ifcmerge also rewrites #77 inside a string (\'Next to #77\' becomes \'Next to #86\'). Strings are data and are never rewritten (rules 4.3).',
+  '10-multiline-escapes': 'ifcmerge reads entities line by line: it writes #39 twice (the merged line and the original lines over several lines) and loses theirs\' tag. ISO 10303-21 lets a record span lines (rules 2.2).',
+  '11-header-change': 'ifcmerge writes base\'s header and drops both sides\' header changes, so a changed view definition or schema on one side would be lost silently. The header merges attribute by attribute (rules 8).',
+  '13-whitespace-only': 'ifcmerge reads the reformatted records of theirs as deleted and fails. Whitespace, comments and line breaks are not changes (rules 2.4).',
+  '20-identical-additions': 'ifcmerge renumbers ours\' identical copy and writes the property set twice, with the same GlobalIds. An addition made identically on both sides is written once (rules 4.2).'
+};
+const NO_REFERENCE = new Set(['21-type-change-one-side']);
+
 fs.mkdirSync(OUT, { recursive: true });
 for (const c of cases) {
   const r = c.build(baseModel());
@@ -438,7 +468,10 @@ for (const c of cases) {
   fs.writeFileSync(path.join(dir, 'ours.ifc'), r.oursText || text(r.ours));
   fs.writeFileSync(path.join(dir, 'theirs.ifc'), r.theirsText || text(r.theirs));
   const merged = !!r.expected;
-  const info = { name: c.name, description: c.description, expected: merged ? 'merged' : 'conflict', conflicts: merged ? [] : r.conflicts };
+  const ifcmerge = NO_REFERENCE.has(c.name) ? { agrees: null, reason: 'No reference result yet.' }
+    : IFCMERGE[c.name] ? { agrees: false, reason: IFCMERGE[c.name] } : { agrees: true };
+  const info = { name: c.name, description: c.description, expected: merged ? 'merged' : 'conflict',
+    conflicts: merged ? [] : r.conflicts, ifcmerge };
   fs.writeFileSync(path.join(dir, 'case.json'), JSON.stringify(info, null, 2) + '\n');
   const expPath = path.join(dir, 'expected.ifc');
   if (merged) fs.writeFileSync(expPath, text(r.expected));

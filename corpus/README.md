@@ -7,8 +7,9 @@ One folder per case, from simple to hard. Every folder holds:
 | `base.ifc` | the common ancestor |
 | `ours.ifc` | one descendant (git: the checked-out branch; ifcmerge: "local") |
 | `theirs.ifc` | the other descendant (git: the branch merged in; ifcmerge: "remote") |
-| `case.json` | `name`, `description`, `expected` (`merged` or `conflict`), `conflicts` (the expected list, see `docs/rules.md` 9.1), and optionally `options` for `IfcMerge.merge` |
+| `case.json` | `name`, `description`, `expected` (`merged` or `conflict`), `conflicts` (the expected list, see `docs/rules.md` 9.1), `ifcmerge` (`agrees`: true, false or null without a reference, and for false the `reason`), and optionally `options` for `IfcMerge.merge` |
 | `expected.ifc` | our expected result, only where the case merges, in the canonical output form of `docs/rules.md` 10 |
+| `reference.ifc` or `reference.txt` | ifcmerge's result, see below |
 
 The files are small IFC4 models made for this corpus (a project with units, a site, a building, a storey, walls, a
 space, property sets); nothing comes from a real project or from another tool's tests. They are written by
@@ -33,13 +34,15 @@ adds its results next to ours. Only the outputs go into this repository, never i
 3. If ifcmerge succeeds (exit code 0), keep `reference.ifc` as it is written.
 4. If it fails, delete any `reference.ifc` it left and save in `reference.txt`: the exit code on the first line, then
    everything it wrote to standard output and standard error (the JSON conflict report).
-5. Run `node test/run.js`. For each case it reports whether `reference.ifc` is the same as `expected.ifc` after both
-   are read and written in canonical form, or that ifcmerge reported a failure. Differences do not fail the run; they
-   are the material for deciding the open questions in the rules.
+5. Run `node test/run.js`. For each case with a reference it shows whether ifcmerge agrees:
+   - both merge to the same file (after reading both in canonical form; it also says when the bytes are equal), or
+   - both fail on the same conflicts (its attribute index counts from 1, ours from 0; its "required entity deleted"
+     is our `ref`).
 
-Comparing outputs: ifcmerge may keep the original formatting and line order and may number renumbered entities
-differently; `test/run.js` compares after canonicalisation (sorted ids, no whitespace), so a difference in renumbering
-alone still shows as a difference and has to be judged by reading it.
+   It fails the run only where the result does not match `ifcmerge.agrees` in `case.json`, so a new reference that
+   changes behaviour is noticed. At the end it lists the cases that agree, those that differ on purpose and those
+   without a reference.
 
-The cases where we expect the reference to differ, or where it will decide a rule, are listed in `docs/rules.md`
-section 12, "Open questions".
+The reference files are kept exactly as ifcmerge wrote them and are never edited; `.gitattributes` keeps their line
+breaks. The decisions taken from them, and the reasons for the deliberate differences, are in `docs/rules.md`
+section 12. Case 21 was added after the first reference run and has no reference yet.

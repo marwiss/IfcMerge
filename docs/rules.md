@@ -97,18 +97,26 @@ cannot be merged with these rules.
 ### 4.1 Collision
 
 An added id is **shared** when both sides added it. A **collision** exists when at least one shared id has different
-records on the two sides. A shared id with the same record on both sides is not a collision.
+records on the two sides. A shared id with the same record on both sides is not a collision. An addition is **own**
+when the other side did not add that id.
 
 ### 4.2 Renumbering
 
-- Without a collision nothing is renumbered: every added instance keeps its id, and a shared id with identical records
-  is written once.
-- With a collision, every instance added by the **renumbered side** gets a new id, also those that do not collide (so
-  that identical-looking additions are never mixed up). The renumbered side is ours by default; option
-  `renumber: "theirs"` makes it theirs. The other side keeps all its ids, so in git ids on the branch being merged in
-  stay stable when ours is renumbered.
-- New ids: let `M` be the largest id in base and in the side that keeps its ids. The renumbered side's added ids,
-  sorted in ascending numeric order, get `M+1`, `M+2`, ... in that order.
+The **renumbered side** is ours by default; option `renumber: "theirs"` makes it theirs. The other side keeps all its
+ids, so in git ids on the branch being merged in stay stable when ours is renumbered. The side that keeps its ids is
+also the side whose value wins where 5.5 resolves a conflict.
+
+- **Collision**: every addition of the renumbered side gets a new id, also those that do not collide, so that
+  identical-looking additions are never mixed up.
+- **No collision, and both sides have own additions**: every own addition of the renumbered side gets a new id. A
+  shared id (same record on both sides) keeps its id and is written once.
+- **Otherwise** (only one side has own additions): nothing is renumbered; shared ids are written once.
+- New ids: let `M` be the largest id in base and in the side that keeps its ids. The renumbered ids, sorted in
+  ascending numeric order, get `M+1`, `M+2`, ... in that order.
+
+A shared addition needs no new id when nothing collides: its record is the same on both sides, and every id it refers
+to is either in base or is itself shared, because the other side's copy could not refer to an id that side does not
+have.
 
 ### 4.3 Rewriting references
 
@@ -144,7 +152,8 @@ For each attribute index `i`, with values `bi`, `oi` and `ti`:
 1. `oi = bi` or `oi = ti`: the result is `ti`.
 2. `ti = bi`: the result is `oi`.
 3. otherwise, if the attribute is a set of references (5.4) and all three values qualify: the set merge.
-4. otherwise: a conflict of kind `attribute` at index `i`.
+4. otherwise, if the attribute is owner history (5.5): the value of the side that keeps its ids.
+5. otherwise: a conflict of kind `attribute` at index `i`.
 
 The merged record is `TYPE(` + the results joined with `,` + `)`. If any attribute is in conflict, the record is in
 conflict and is left out of the output (see 9.3 for partial output).
@@ -175,12 +184,30 @@ the integer lists of `IFCRELCONNECTSPATHELEMENTS` are values.
 
 The set merge of `bi`, `oi` and `ti`, with duplicates ignored:
 
-1. **Kept**: the items of `bi` that are in both `oi` and `ti`, in the order of `bi`.
-2. **Added**: the items of `oi` or `ti` that are not in `bi`, once each, in ascending numeric order of their ids.
-3. The result is kept followed by added, written as `(#a,#b,...)`. An item removed by either side is removed.
+1. **Kept**: the items of `bi` that are in both `oi` and `ti`.
+2. **Added**: the items of `oi` or `ti` that are not in `bi`.
+3. The result is kept and added together, each item once, **sorted as text** (character code by character code, so
+   `#109` comes before `#39`), written as `(#a,#b,...)`. An item removed by either side is removed. The order of a set
+   has no meaning; sorting as text is what ifcmerge writes, so the two tools give the same bytes.
 4. An empty result is written `$` if `oi` or `ti` is `$`, otherwise `()`.
 
 Option `setMerge: false` turns the set merge off, so that these attributes are values like all others.
+
+### 5.5 Owner history
+
+Native IFC applications point an edited object at a new or changed `IFCOWNERHISTORY`. If two sides edit the same object,
+this attribute nearly always differs, though the edits themselves merge. Such a difference is resolved instead of
+failing the merge:
+
+- the attribute is **owner history** when the record's type is `IFCOWNERHISTORY` (any attribute), or when each of `bi`,
+  `oi` and `ti` is `$` or a reference to an instance of type `IFCOWNERHISTORY` in its own file (base, ours as written,
+  theirs as written);
+- the result is the value of the side that keeps its ids (theirs by default, see 4.2); the other side's owner history
+  instance stays in the output, now unreferenced;
+- each resolution is listed in `resolved` (9.4); option `resolveOwnerHistory: false` makes these conflicts instead.
+
+Object placements are never resolved this way: a moved object is design content, and choosing one side would lose the
+other side's move without telling anyone (corpus case 18).
 
 ## 6. Deleted entities
 
@@ -197,9 +224,11 @@ For an id present in base with record `b`:
 ## 7. References to deleted entities
 
 After 4 to 6, every reference is checked in every output record that a side added or changed (every record that is
-not base's record unchanged on both sides), except in records that are themselves in conflict. A reference `#n` is a
-conflict of kind `reference-to-deleted` when `n` was in base, is not in the output and is not in conflict itself.
-Typical cause: one side deletes a wall, the other side adds a property set for it.
+not base's record unchanged on both sides), and in every record that is in conflict, in each side's own version of it
+(the changed version for `delete-modify`, both versions for `attribute` and `entity`). A reference `#n` is a conflict
+of kind `reference-to-deleted` when `n` was in base, was deleted (by one side or both) and is not in conflict itself.
+Typical causes: one side deletes a wall, the other side adds a property set for it; or one side deletes a wall with its
+placement and shape, the other changes the wall, which still needs them (case 07).
 
 Records unchanged on both sides are not checked: if one of them refers to an instance that a side deleted, that
 side's own file already held the broken reference.
@@ -221,7 +250,7 @@ the result is the greater of the two, comparing the canonical texts character by
 in the same form: the later one). Header records added on both sides with different records are a conflict of kind
 `entity` with base `null`. The output keeps the base order, followed by added records in ascending order of their
 keys. A schema change on one side is merged as an ordinary header change; this tool does not check the data against
-it.
+it. (ifcmerge keeps base's header instead; see 12, decision 3.)
 
 ## 9. Conflicts
 
@@ -257,6 +286,11 @@ record (`entity`, `delete-modify`) is the base record, and a deleted instance is
 this way, until nothing more is restored. The conflict list is the same with and without `partial`. Partial output is
 for inspection, not for committing.
 
+### 9.4 Resolved conflicts
+
+Conflicts that 5.5 resolves are not failures. They are listed in `resolved`, in the order of 9.2, with the fields of
+9.1 (`kind` is `owner-history`) and one more, `chosen`: `"ours"` or `"theirs"`.
+
 ## 10. Output
 
 - `ISO-10303-21;`, `HEADER;`, the merged header records, `ENDSEC;`, `DATA` with base's parameters and `;`, one line
@@ -271,38 +305,42 @@ for inspection, not for committing.
 ## 11. Out of scope, and why
 
 - **IFC semantics** (no IfcOpenShell or schema at run time): the merge works on the text of the instances. The only
-  IFC knowledge is the list of set attributes in 5.4 and the header time stamp in 8. This keeps the tool small, fast,
+  IFC knowledge is the list of set attributes in 5.4, the owner history in 5.5 and the header time stamp in 8. This
+  keeps the tool small, fast,
   schema-version independent and easy to implement the same way in other languages.
 - **GlobalId uniqueness**: two sides may create objects with the same GlobalId only by copying; detecting that needs
   IFC semantics and belongs to a validator.
 - **Schema validation** (attribute types, counts, WHERE rules, inverse cardinalities): the inputs come from an
   application that wrote valid files; a merged file can still break a rule that spans entities (for example two
   containment relationships for one element). Checking that is the job of a validator after the merge.
-- **Automatic conflict resolution**: the ifcmerge README describes resolving some conflicts by priority (object
-  placements, owner history). These rules do not resolve anything automatically yet; such conflicts fail the merge.
+- **Automatic conflict resolution** beyond owner history (5.5): every other conflict fails the merge, object
+  placements included.
 - **Several DATA sections, edition 3 sections, renumbered or re-exported files** (see 2.1 and 3).
 
-## 12. Open questions
+## 12. Decisions from ifcmerge's reference results
 
-These are choices the whitepaper and the README do not settle. Dataregium's reference results from ifcmerge on the
-corpus (see `corpus/README.md`) will show where ifcmerge decides differently; then each is kept, changed or made an
-option.
+Dataregium ran ifcmerge (commit bd2e277, see `corpus/reference-version.txt`) as a black box on the corpus; its outputs
+are in the case folders (`corpus/README.md`). They settled the questions that the first version of these rules left
+open. ifcmerge was followed where its behaviour is sound for a browser tool and for a later Python version; where it is
+not, the rule here is kept as a deliberate difference. `test/run.js` checks every case against its reference, and
+`case.json` (`ifcmerge.agrees`, `ifcmerge.reason`) says which cases agree and which differ on purpose.
 
-1. **Renumbering scheme** (4.2; cases 02, 09, 18, 19): all of the renumbered side's additions or only the colliding
-   ones, and numbering from `M+1` in ascending order or by a fixed offset. A difference here changes ids only, but makes
-   outputs differ byte for byte.
-2. **Set attributes** (5.4; cases 01, 09, 17): which type and attribute pairs are sets, and the order of the merged set
-   (kept items in base order, then added items by ascending id).
-3. **Header** (8; case 11): whether header changes on both sides conflict at all, and whether the later time stamp is
-   the right resolution.
-4. **Automatic resolution** (11; cases 18, 19): the ifcmerge README resolves conflicting object placements and owner
-   history by priority. Here both fail the merge. If ifcmerge's choice is kept, it needs an exact rule (which
-   attributes, which side) and an option.
-5. **Formatting** (2.4, 10; cases 10, 13): here whitespace, comments and line breaks are never changes and the output
-   is canonical and sorted by id. A tool that compares lines would see case 13 as a change of every line.
-6. **Type changes** (5.2; case 14): a changed type name makes the whole record conflict when the other side changed it.
-7. **Unchanged references to deleted instances** (7): not reported, as broken input of the deleting side.
-8. **Identical additions without collision** (4.2; case 20): written once.
+| | question | what ifcmerge does | decision |
+| --- | --- | --- | --- |
+| 1 | Renumbering (4.2; cases 01, 02, 09, 18, 19) | Renumbers ours' additions whenever both sides added, also without a collision, from `M+1` upwards. | **Followed.** Shared identical additions are the exception (8). |
+| 2 | Set attributes and their order (5.4; cases 01, 09, 17) | Merges member lists as sets and writes them sorted as text. | **Followed**: sorted as text. The corpus only exercises containment and property sets; there the set attributes agree. |
+| 3 | Header (8; case 11) | Writes base's header; both sides' header changes are dropped. | **Kept**: merged attribute by attribute. Dropping them would lose a schema or view definition change made on one side without a word. |
+| 4 | Automatic resolution (5.5; cases 18, 19) | Resolves owner history to the side that keeps its ids; fails on the placement change in case 18. | **Followed for owner history**, with the switch `resolveOwnerHistory`; placements always fail. |
+| 5 | Formatting (2.4, 10; cases 10, 13) | Reads one entity per line: a record over several lines comes out twice and loses a change (10), and a reformatted file reads as deletions (13). For files written one entity per line, its output is byte for byte ours. | **Kept**: ISO 10303-21 parsing; whitespace, comments and line breaks are no changes. Output form is the same. |
+| 6 | Type changes (5.2; case 14) | Fails on a class change. | **Agrees.** Whether ifcmerge also fails when only one side changes the type is open: case 21 has no reference yet. |
+| 7 | References to deleted instances (7; cases 07, 08) | Fails, also on references from the changed version of a record that the other side deleted. | **Followed**: records in conflict are checked too. Unchanged references are still not reported. |
+| 8 | Identical additions (4.2; case 20) | Renumbers ours' copy and writes both, with duplicate GlobalIds. | **Kept**: written once. |
+| 9 | References inside strings (4.3; case 09) | Rewrites `#n` in strings when renumbering. | **Kept**: strings are data and never change. |
+
+Reports also differ in form, on purpose: ifcmerge numbers attributes from 1 (here from 0, like the rules), shows the
+renumbered side's values after renumbering (here as written in its file, 9.1), and names the deleted entity for a
+broken reference (here the referencing entity, its attribute and `ref`). `test/run.js` maps one onto the other when it
+compares conflicts.
 
 ## 13. Interface
 
@@ -311,9 +349,10 @@ option.
   `forEach`) from id to canonical record, and `store` the internal index (see below).
 - `IfcMerge.createParser()` returns `{push(chunk), end()}` for reading a file in pieces; `end()` returns the model.
 - `IfcMerge.merge(base, ours, theirs, options)` takes texts or models (also hand-built `{header, entities: Map}`)
-  and returns `{ok, text, conflicts, stats}`. Options: `renumber` (`"ours"` default, or `"theirs"`), `setMerge`
-  (default true), `partial` (default false), `chunks` (default false: when true, the output comes as `chunks`, an
-  array of strings to write in turn or to pass to a Blob, and `text` is null).
+  and returns `{ok, text, conflicts, resolved, stats}`. Options: `renumber` (`"ours"` default, or `"theirs"`),
+  `setMerge` (default true), `resolveOwnerHistory` (default true), `partial` (default false), `chunks` (default false:
+  when true, the output comes as `chunks`, an array of strings to write in turn or to pass to a Blob, and `text` is
+  null).
 - `IfcMerge.serialize(model, {chunks})` writes a model as in 10, as one string or as chunks.
 
 The JavaScript keeps memory low for large files, which the rules do not depend on: a model holds its source text and,

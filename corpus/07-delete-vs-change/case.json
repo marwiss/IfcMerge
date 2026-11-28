@@ -1,6 +1,6 @@
 {
   "name": "07-delete-vs-change",
-  "description": "Ours deletes wall 3 (#50-#59); theirs renames it. Deleted on one side and changed on the other is a conflict.",
+  "description": "Ours deletes wall 3 (#50-#59); theirs renames it. Deleted on one side and changed on the other is a conflict, and the changed wall still needs its placement #52 and shape #58, which ours deleted: two references to deleted entities.",
   "expected": "conflict",
   "conflicts": [
     {
@@ -13,6 +13,31 @@
       "base": "IFCWALL('1MergeCorpusGuid000010',#5,'Wall 3',$,$,#52,#58,$,.STANDARD.)",
       "ours": null,
       "theirs": "IFCWALL('1MergeCorpusGuid000010',#5,'Wall 3 renamed',$,$,#52,#58,$,.STANDARD.)"
+    },
+    {
+      "kind": "reference-to-deleted",
+      "section": "data",
+      "id": 59,
+      "entity": "IFCWALL",
+      "attribute": 5,
+      "ref": 52,
+      "base": "#52",
+      "ours": null,
+      "theirs": "#52"
+    },
+    {
+      "kind": "reference-to-deleted",
+      "section": "data",
+      "id": 59,
+      "entity": "IFCWALL",
+      "attribute": 6,
+      "ref": 58,
+      "base": "#58",
+      "ours": null,
+      "theirs": "#58"
     }
-  ]
+  ],
+  "ifcmerge": {
+    "agrees": true
+  }
 }

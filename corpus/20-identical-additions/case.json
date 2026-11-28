@@ -2,5 +2,9 @@
   "name": "20-identical-additions",
   "description": "Both sides add the same property set for wall 1 with the same ids and records (#77-#79), as after a cherry-pick. Nothing collides, nothing is renumbered, and the set is written once.",
   "expected": "merged",
-  "conflicts": []
+  "conflicts": [],
+  "ifcmerge": {
+    "agrees": false,
+    "reason": "ifcmerge renumbers ours' identical copy and writes the property set twice, with the same GlobalIds. An addition made identically on both sides is written once (rules 4.2)."
+  }
 }

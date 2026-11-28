@@ -500,18 +500,15 @@
     return i === 5 && (TYPE_OBJECTS.has(t) || t.endsWith('TYPE'));
   }
 
-  function refNumber(tok) { return Number(tok.slice(1)); }
-
   /** Merges three versions of a set of references, or returns null when one of them is not such a set (rules 5.4). */
   function mergeSet(b, o, t) {
     const bl = refList(b), ol = refList(o), tl = refList(t);
     if (bl === null || ol === null || tl === null) return null;
-    const bs = new Set(bl), os = new Set(ol), ts = new Set(tl), seen = new Set(), out = [], added = [];
+    const bs = new Set(bl), os = new Set(ol), ts = new Set(tl), seen = new Set(), out = [];
     for (const x of bl) if (os.has(x) && ts.has(x) && !seen.has(x)) { seen.add(x); out.push(x); }
-    for (const x of ol) if (!bs.has(x) && !seen.has(x)) { seen.add(x); added.push(x); }
-    for (const x of tl) if (!bs.has(x) && !seen.has(x)) { seen.add(x); added.push(x); }
-    added.sort((x, y) => refNumber(x) - refNumber(y));
-    for (const x of added) out.push(x);
+    for (const x of ol) if (!bs.has(x) && !seen.has(x)) { seen.add(x); out.push(x); }
+    for (const x of tl) if (!bs.has(x) && !seen.has(x)) { seen.add(x); out.push(x); }
+    out.sort(); // as text, character code by character code (rules 5.4)
     if (out.length === 0) return o === '$' || t === '$' ? '$' : '()';
     return '(' + out.join(',') + ')';
   }
@@ -647,9 +644,11 @@
    * @param {string|Model} baseIn
    * @param {string|Model} oursIn
    * @param {string|Model} theirsIn
-   * @param {{renumber?: 'ours'|'theirs', setMerge?: boolean, partial?: boolean, chunks?: boolean}} [options]
-   *   chunks: return the output as `chunks`, an array of strings (for a Blob or a stream), and `text` as null
-   * @returns {{ok: boolean, text: string|null, chunks?: string[]|null, conflicts: Conflict[], stats: object}}
+   * @param {{renumber?: 'ours'|'theirs', setMerge?: boolean, resolveOwnerHistory?: boolean, partial?: boolean,
+   *   chunks?: boolean}} [options] chunks: return the output as `chunks`, an array of strings (for a Blob or a stream),
+   *   and `text` as null
+   * @returns {{ok: boolean, text: string|null, chunks?: string[]|null, conflicts: Conflict[], resolved: Conflict[],
+   *   stats: object}}
    */
   function merge(baseIn, oursIn, theirsIn, options) {
     const opt = options || {};
@@ -657,10 +656,18 @@
     const B = asModel(baseIn, 'base'), O = asModel(oursIn, 'ours'), T = asModel(theirsIn, 'theirs');
     const t1 = now();
     const setMerge = opt.setMerge !== false, partial = opt.partial === true, renumberOurs = opt.renumber !== 'theirs';
+    const resolveOwnerHistory = opt.resolveOwnerHistory !== false;
     const SB = B.store, SO = O.store, ST = T.store;
     const SR = renumberOurs ? SO : ST, SK = renumberOurs ? ST : SO;
-    const conflicts = [], conflictIds = new Set();
+    const conflicts = [], conflictIds = new Set(), resolved = [], conflictRecords = [];
     const counts = { attributeMerges: 0, setMerges: 0 };
+    // Whether v is $ or a reference to an IFCOWNERHISTORY in store S (rules 5.5).
+    const ownerRef = (S, v) => {
+      if (v === '$') return true;
+      if (!isRef(v)) return false;
+      const j = indexOf(S, Number(v.slice(1)));
+      return j >= 0 && (typeOf(recAt(S, j)) || '').toUpperCase() === 'IFCOWNERHISTORY';
+    };
     const side = { ours: { entities: SO.count, added: 0, changed: 0, deleted: 0 },
       theirs: { entities: ST.count, added: 0, changed: 0, deleted: 0 } };
     const oRec = (id) => { const j = indexOf(SO, id); return j < 0 ? undefined : recAt(SO, j); };
@@ -693,6 +700,14 @@
           oAttrs = oRaw === o ? os.attrs : splitRecord(oRaw).attrs;
           tAttrs = tRaw === t ? ts.attrs : splitRecord(tRaw).attrs;
         }
+        if (section === 'data' && resolveOwnerHistory && (bs.type.toUpperCase() === 'IFCOWNERHISTORY' ||
+          (ownerRef(SB, bi) && ownerRef(SO, oAttrs[i]) && ownerRef(ST, tAttrs[i])))) {
+          // Owner history: the side that keeps its ids wins (rules 5.5).
+          attrs[i] = renumberOurs ? ti : oi;
+          resolved.push({ kind: 'owner-history', section, id, entity: bs.type, attribute: i, ref: null, base: bi,
+            ours: oAttrs[i], theirs: tAttrs[i], chosen: renumberOurs ? 'theirs' : 'ours' });
+          continue;
+        }
         addConflict({ kind: 'attribute', section, id, entity: bs.type, attribute: i, ref: null, base: bi, ours: oAttrs[i], theirs: tAttrs[i] });
         conflict = true;
         attrs[i] = bi;
@@ -708,18 +723,24 @@
     for (let j = 0; j < ST.count; j++) if (indexOf(SB, ST.ids[j]) < 0) addedT.push(j);
     side.ours.added = addedO.length;
     side.theirs.added = addedT.length;
-    const addedR = renumberOurs ? addedO : addedT;
-    let map = null, inverse = null;
+    // An id both sides added with the same record is one shared addition; a collision is an id both added differently.
+    const addedR = renumberOurs ? addedO : addedT, addedK = renumberOurs ? addedT : addedO;
+    let collision = false, ownR = 0, ownK = 0;
     for (const j of addedR) {
       const id = SR.ids[j], k = indexOf(SK, id);
-      if (k >= 0 && recAt(SK, k) !== recAt(SR, j)) { map = new Map(); break; }
+      if (k < 0) ownR++;
+      else if (recAt(SK, k) !== recAt(SR, j)) collision = true;
     }
-    if (map !== null) {
-      inverse = new Map();
-      const ids = Float64Array.from(addedR, (j) => SR.ids[j]).sort();
+    for (const j of addedK) if (indexOf(SR, SK.ids[j]) < 0) ownK++;
+    let map = null;
+    if (collision || (ownR > 0 && ownK > 0)) {
+      // With a collision every addition of the renumbered side moves; otherwise all but the shared ones (rules 4.2).
+      map = new Map();
+      const ids = Float64Array.from(addedR.filter((j) => collision || indexOf(SK, SR.ids[j]) < 0), (j) => SR.ids[j]).sort();
       let next = Math.max(SB.maxId, SK.maxId) + 1;
-      for (const id of ids) { map.set(id, next); inverse.set(next, id); next++; }
+      for (const id of ids) map.set(id, next++);
     }
+    const moved = (id) => map !== null && map.has(id);
 
     // 2. Records present in base (rules 5 and 6): one decision per base entity.
     const nB = SB.count, decision = new Uint8Array(nB), strings = new Map(), touched = [];
@@ -741,6 +762,7 @@
         if (!(o === undefined ? tc : oc)) { decision[i] = DELETED; deletions++; continue; }
         addConflict({ kind: 'delete-modify', section: 'data', id, entity: typeOf(b), attribute: null, ref: null, base: b,
           ours: oRaw === undefined ? null : oRaw, theirs: tRaw === undefined ? null : tRaw });
+        conflictRecords.push({ id, b, o: oRaw === undefined ? null : oRaw, t: tRaw === undefined ? null : tRaw });
         decision[i] = partial ? BASE : EXCLUDED;
         if (partial) { kept++; touched.push(i); }
         continue;
@@ -749,7 +771,9 @@
       touched.push(i);
       if (!oc) { if (tNew) { strings.set(i, t); decision[i] = STRING; } else decision[i] = THEIRS; continue; }
       if (!tc || o === t) { if (oNew) { strings.set(i, o); decision[i] = STRING; } else decision[i] = OURS; continue; }
+      const before = conflicts.length;
       const m = mergeAttributes('data', id, b, o, t, oRaw, tRaw);
+      if (conflicts.length > before) conflictRecords.push({ id, b, o: oRaw, t: tRaw });
       if (m === null) { decision[i] = EXCLUDED; kept--; touched.pop(); } else { strings.set(i, m); decision[i] = STRING; }
     }
     const baseRecord = (i, id, d) => {
@@ -761,17 +785,17 @@
 
     // 3. Added records (rules 4), sorted by their output id.
     const adds = [];
-    for (const j of addedO) {
-      const id = SO.ids[j];
-      adds.push({ id: renumberOurs && map !== null ? map.get(id) : id, store: SO, j, rewrite: renumberOurs && map !== null });
+    for (const j of addedR) {
+      const id = SR.ids[j];
+      adds.push({ id: moved(id) ? map.get(id) : id, store: SR, j, rewrite: map !== null });
     }
-    for (const j of addedT) {
-      const id = ST.ids[j];
-      if (!renumberOurs && map !== null) adds.push({ id: map.get(id), store: ST, j, rewrite: true });
-      else if (map !== null || indexOf(SO, id) < 0) adds.push({ id, store: ST, j, rewrite: false });
-      // otherwise a shared identical addition, written once
+    for (const j of addedK) {
+      const id = SK.ids[j];
+      if (moved(id) || indexOf(SR, id) < 0) adds.push({ id, store: SK, j, rewrite: false });
+      // otherwise a shared addition, written once from the renumbered side's copy
     }
     adds.sort((x, y) => x.id - y.id);
+    const shared = (id) => !moved(id) && indexOf(SO, id) >= 0 && indexOf(ST, id) >= 0;
     const addRecord = (x) => (x.rewrite ? rewriteRefs(recAt(x.store, x.j), map) : recAt(x.store, x.j));
 
     // 4. References to deleted entities, in records that a side added or changed (rules 7).
@@ -792,11 +816,15 @@
         if (conflictIds.has(id)) continue;
         check(id, baseRecord(i, id, decision[i]), () => ({ id, b: recAt(SB, i), o: oRec(id) || null, t: tRec(id) || null }));
       }
+      // Records in conflict: each side's own version (rules 7).
+      for (const c of conflictRecords) {
+        for (const rec of [c.o, c.t]) if (rec !== null) check(c.id, rec, () => ({ id: c.id, b: c.b, o: c.o, t: c.t }));
+      }
       for (const x of adds) {
         check(x.id, addRecord(x), () => {
-          const orig = x.store.ids[x.j], rec = recAt(x.store, x.j);
-          if (x.store === SO) return { id: orig, b: null, o: rec, t: map === null && indexOf(ST, orig) >= 0 ? tRec(orig) : null };
-          return { id: orig, b: null, o: map === null && indexOf(SO, orig) >= 0 ? oRec(orig) : null, t: rec };
+          const orig = x.store.ids[x.j], rec = recAt(x.store, x.j), both = shared(orig);
+          if (x.store === SO) return { id: orig, b: null, o: rec, t: both ? tRec(orig) : null };
+          return { id: orig, b: null, o: both ? oRec(orig) : null, t: rec };
         });
       }
     }
@@ -847,6 +875,7 @@
     }
 
     conflicts.sort(compareConflicts);
+    resolved.sort(compareConflicts);
     const t2 = now();
     const ok = conflicts.length === 0;
     let chunks = null;
@@ -856,12 +885,12 @@
     const text = chunks === null || opt.chunks ? null : chunks.join('');
     const t3 = now();
     const result = {
-      ok, text, conflicts,
+      ok, text, conflicts, resolved,
       stats: {
         base: { entities: nB }, ours: side.ours, theirs: side.theirs,
         renumbered: map === null ? 0 : map.size, renumberedSide: map === null ? null : (renumberOurs ? 'ours' : 'theirs'),
         merged: { entities: kept + adds.length }, attributeMerges: counts.attributeMerges, setMerges: counts.setMerges,
-        conflicts: conflicts.length,
+        conflicts: conflicts.length, resolved: resolved.length,
         ms: { parse: Math.round(t1 - t0), merge: Math.round(t2 - t1), serialize: Math.round(t3 - t2) }
       }
     };

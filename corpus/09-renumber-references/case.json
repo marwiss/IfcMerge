@@ -2,5 +2,9 @@
   "name": "09-renumber-references",
   "description": "Ours adds wall 4 (#77-#86) to the storey and to the wall property set; theirs adds a space with a property set and a shelf (#77-#85), adding the shelf to the same storey. Ours is renumbered to #86-#95 in one pass (old #86 becomes #95 while old #77 becomes #86), references are rewritten in added and changed records but not inside strings, and the storey containment merges as a set.",
   "expected": "merged",
-  "conflicts": []
+  "conflicts": [],
+  "ifcmerge": {
+    "agrees": false,
+    "reason": "ifcmerge also rewrites #77 inside a string ('Next to #77' becomes 'Next to #86'). Strings are data and are never rewritten (rules 4.3)."
+  }
 }

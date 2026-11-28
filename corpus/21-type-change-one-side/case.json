@@ -1,0 +1,10 @@
+{
+  "name": "21-type-change-one-side",
+  "description": "Ours changes the type of wall #59 to IFCWALLSTANDARDCASE and theirs leaves it alone (theirs renames wall #49). A change on one side only is taken, also a type change.",
+  "expected": "merged",
+  "conflicts": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "No reference result yet."
+  }
+}

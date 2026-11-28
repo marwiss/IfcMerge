@@ -9,15 +9,16 @@ everything else that both sides changed differently is reported as a structured 
 
 **Status: trial.** This repository tests whether the method works as our own, small, dependency-free code. The first
 variant is JavaScript; after measurements on large models, the core may move to Rust with WebAssembly and Python
-bindings, or get a separate Python version written from the same rules and corpus.
+bindings, or get a separate Python version written from the same rules and corpus. The corpus has been run through
+ifcmerge as a black box: 15 of the cases with a reference agree with it, and 5 differ on purpose, each with its reason.
 
 ## Contents
 
 | path | what |
 | --- | --- |
-| `docs/rules.md` | the merge rules, complete enough to implement from; includes the open questions |
+| `docs/rules.md` | the merge rules, complete enough to implement from; section 12 has the decisions taken from ifcmerge's reference results |
 | `src/ifcmerge.js` | the implementation: a classic script (no modules, no DOM) for browsers, Web Workers and Node's `vm`; one global `IfcMerge` with `parse`, `createParser`, `merge` and `serialize` |
-| `corpus/` | 20 cases with `base.ifc`, `ours.ifc`, `theirs.ifc`, `case.json` and `expected.ifc`; how reference results from ifcmerge are added is in `corpus/README.md` |
+| `corpus/` | 21 cases with `base.ifc`, `ours.ifc`, `theirs.ifc`, `case.json`, `expected.ifc` and ifcmerge's reference result; see `corpus/README.md` |
 | `test/` | the Node test runner, the corpus generator and a timing script |
 
 ```js

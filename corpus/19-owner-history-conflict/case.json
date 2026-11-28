@@ -1,18 +1,9 @@
 {
   "name": "19-owner-history-conflict",
-  "description": "Both sides edit wall 2 and point it at a new owner history of their own (#77 on each side); ours renames it, theirs sets its description. The name and description merge; the owner history (attribute 1) is a conflict.",
-  "expected": "conflict",
-  "conflicts": [
-    {
-      "kind": "attribute",
-      "section": "data",
-      "id": 49,
-      "entity": "IFCWALL",
-      "attribute": 1,
-      "ref": null,
-      "base": "#5",
-      "ours": "#77",
-      "theirs": "#77"
-    }
-  ]
+  "description": "Both sides edit wall 2 and point it at a new owner history of their own (#77 on each side); ours renames it, theirs sets its description. The name and description merge; the owner history (attribute 1) is resolved to theirs, the side that keeps its ids, and ours' owner history stays in the file as #78.",
+  "expected": "merged",
+  "conflicts": [],
+  "ifcmerge": {
+    "agrees": true
+  }
 }

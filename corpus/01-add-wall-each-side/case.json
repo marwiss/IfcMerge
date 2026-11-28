@@ -1,6 +1,9 @@
 {
   "name": "01-add-wall-each-side",
-  "description": "Each side adds a wall to the storey; the added ids do not collide, so nothing is renumbered. Both add their wall to the same containment relationship, whose RelatedElements are merged as a set.",
+  "description": "Each side adds a wall to the storey, ours at #77-#86 and theirs at #90-#99. The ids do not collide, but both sides added entities, so ours is renumbered to #100-#109. Both add their wall to the same containment relationship, whose RelatedElements merge as a set, written in text order.",
   "expected": "merged",
-  "conflicts": []
+  "conflicts": [],
+  "ifcmerge": {
+    "agrees": true
+  }
 }

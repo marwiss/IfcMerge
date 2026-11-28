@@ -14,5 +14,8 @@
       "ours": "'Wall 3 north'",
       "theirs": "'Wall 3 south'"
     }
-  ]
+  ],
+  "ifcmerge": {
+    "agrees": true
+  }
 }
