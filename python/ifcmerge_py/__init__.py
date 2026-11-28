@@ -1,0 +1,5 @@
+"""IfcMerge for Python: a simple three-way merge of IFC STEP data. See docs/rules.md and src/ifcmerge.js."""
+from .core import VERSION as __version__
+from .core import Model, ParseError, create_parser, merge, parse, serialize, split_record
+
+__all__ = ['Model', 'ParseError', 'create_parser', 'merge', 'parse', 'serialize', 'split_record', '__version__']

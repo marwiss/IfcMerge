@@ -1,0 +1,963 @@
+"""
+IfcMerge for Python: a simple three-way merge of IFC STEP data (ISO 10303-21), entity instance by entity instance.
+
+The rules it implements are written down in docs/rules.md; section numbers in the comments refer to that file. The
+structure follows src/ifcmerge.js function by function, under the same names in snake_case, so that a reviewer can
+read the two side by side. Where the Python differs, it is to let the C parts of the standard library (bytes methods,
+re, array, map) do the work per entity:
+
+- a model keeps one bytes object per entity, its canonical statement b'#id=RECORD;', in file order, with the ids in an
+  array and a dense id table (or a dict when ids are sparse); a file laid out one statement per line, as writers do, is
+  read with one regular expression, other files statement by statement as in the JavaScript;
+- the merge finds the base entities that a side changed or deleted in bulk, and applies the per-record rules of
+  src/ifcmerge.js only to those;
+- the output is joined from the statements in one step.
+
+The method follows the ifcmerge whitepaper (see README.md); no code was taken from ifcmerge.
+"""
+from __future__ import annotations
+
+import re
+import time
+from array import array
+from collections import deque
+from collections.abc import Mapping
+from itertools import chain, compress, islice, repeat
+from operator import itemgetter, lt, ne
+
+VERSION = '0.2.0'
+
+# Byte values.
+HASH, QUOTE, OPEN, CLOSE, STAR, COMMA, SLASH, SEMI, EQUALS = b"#'()*,/;="
+
+# Merge decisions per base entity.
+BASE, OURS, THEIRS, STRING, DELETED, EXCLUDED = range(6)
+
+# Whitespace is every byte with code 32 or lower (rules 2.2).
+WHITESPACE = bytes(range(33))
+
+
+class ParseError(ValueError):
+    """A file that breaks rules 2; `line` tells where, and `input` which of base, ours and theirs (in merge)."""
+
+    def __init__(self, message: str, line: int):
+        super().__init__(f'{message} (line {line})')
+        self.code = 'IFCMERGE_PARSE'
+        self.line = line
+        self.input = None
+
+
+def string_end(text: bytes, i: int, n: int) -> int:
+    """Index of the apostrophe that closes the string opened at i, or -1 when the text ends first (rules 2.3).
+
+    Two apostrophes in a row are an escaped apostrophe; backslash sequences are kept as they are.
+    """
+    k = i + 1
+    while True:
+        k = text.find(b"'", k, n)
+        if k < 0 or k + 1 >= n:
+            return -1
+        if text[k + 1] != QUOTE:
+            return k
+        k += 2
+
+
+_SPECIAL = re.compile(rb"[;'/]")
+_SPACE = re.compile(rb"[\x00-\x20]")
+
+
+def scan_statement(text: bytes, i: int, n: int) -> tuple[int, bool]:
+    """The index of the semicolon that ends the statement starting at i (or -1 when the text ends first), and whether
+    the statement holds whitespace or comments outside strings, which the canonical form removes (rules 2.4)."""
+    dirty = False
+    j = i
+    while True:
+        m = _SPECIAL.search(text, j, n)
+        if m is None:
+            return -1, dirty
+        k = m.start()
+        if not dirty and _SPACE.search(text, j, k) is not None:
+            dirty = True
+        c = text[k]
+        if c == SEMI:
+            return k, dirty
+        if c == QUOTE:
+            e = string_end(text, k, n)
+            if e < 0:
+                return -1, dirty
+            j = e + 1
+            continue
+        if k + 1 >= n:
+            return -1, dirty
+        if text[k + 1] == STAR:
+            e = text.find(b'*/', k + 2, n)
+            if e < 0:
+                return -1, dirty
+            dirty = True
+            j = e + 2
+            continue
+        j = k + 1
+
+
+_CANONICAL = re.compile(rb"('[^']*')|/\*.*?\*/|[\x00-\x20]+", re.S)
+
+
+def canonical(text: bytes, s: int, e: int) -> bytes:
+    """The canonical text of text[s:e]: whitespace and comments outside strings removed, strings kept as written."""
+    return _CANONICAL.sub(rb'\1', text[s:e])
+
+
+# ------------------------------------------------------------------------------------------------ entity store
+
+class Model:
+    """A parsed STEP file (rules 2).
+
+    header: canonical header records; data_params: the parameters of DATA; eol: the line break of the file;
+    max_id: the largest id; entities: a read-only mapping from id to canonical record (as str); stmts, ids, table and
+    index: the internal store (one canonical statement per entity in file order, then a None sentinel).
+    """
+
+    __slots__ = ('header', 'data_params', 'eol', 'max_id', 'stmts', 'ids', 'table', 'index', 'sorted', 'is_text')
+
+    def __init__(self, header, data_params, eol, stmts, ids, is_text):
+        self.header = header
+        self.data_params = data_params
+        self.eol = eol
+        self.stmts = stmts
+        self.stmts.append(None)  # sentinel: index -1 means "absent"
+        self.ids = ids
+        self.max_id = max(ids) if len(ids) else 0
+        self.table = None
+        self.index = None
+        self.sorted = True
+        self.is_text = is_text
+
+    @property
+    def count(self) -> int:
+        return len(self.ids)
+
+    @property
+    def entities(self) -> 'EntityView':
+        return EntityView(self)
+
+
+def stmt_record(stmt: bytes) -> bytes:
+    """The record of a canonical statement b'#id=RECORD;'."""
+    return stmt[stmt.index(b'=') + 1:-1]
+
+
+def rec_at(S: Model, i: int) -> bytes:
+    """The canonical record of entity i."""
+    return stmt_record(S.stmts[i])
+
+
+def index_of(S: Model, id_: int) -> int:
+    """The store index of entity id_, or -1."""
+    if S.table is not None:
+        return S.table[id_] if 0 <= id_ < len(S.table) else -1
+    return S.index.get(id_, -1)
+
+
+def lookup(S: Model, ids) -> 'map':
+    """The store indexes of many ids at once (-1 where absent), computed in C."""
+    if S.table is not None:
+        t = S.table
+        top = max(ids) if len(ids) else 0
+        if top >= len(t):
+            t = t + array('i', [-1]) * (top + 1 - len(t))
+        return map(t.__getitem__, ids)
+    return map(S.index.get, ids, repeat(-1))
+
+
+def finish_store(S: Model, line_of) -> Model:
+    """Builds the id index of a store: a dense table when ids are dense, otherwise a dict."""
+    n = S.count
+    ids = S.ids
+    if S.max_id <= n * 4 + 1048576:
+        table = array('i', [-1]) * (S.max_id + 1)
+        deque(map(table.__setitem__, ids, range(n)), maxlen=0)
+        if len(table) - table.count(-1) != n:  # fewer distinct ids than entities: find the duplicate
+            seen = array('i', [-1]) * (S.max_id + 1)
+            for i, x in enumerate(ids):
+                if seen[x] != -1:
+                    raise ParseError(f'Duplicate entity id #{x}', line_of(i))
+                seen[x] = i
+        S.table = table
+    else:
+        index = dict(zip(ids, range(n)))
+        if len(index) != n:
+            seen = set()
+            for i, x in enumerate(ids):
+                if x in seen:
+                    raise ParseError(f'Duplicate entity id #{x}', line_of(i))
+                seen.add(x)
+        S.index = index
+    S.sorted = all(map(lt, ids, islice(ids, 1, None)))
+    return S
+
+
+class EntityView(Mapping):
+    """A read-only mapping from id to canonical record (str), in file order."""
+
+    def __init__(self, S: Model):
+        self._s = S
+
+    def __getitem__(self, id_):
+        i = index_of(self._s, id_)
+        if i < 0:
+            raise KeyError(id_)
+        return _str(rec_at(self._s, i))
+
+    def __contains__(self, id_):
+        return isinstance(id_, int) and index_of(self._s, id_) >= 0
+
+    def __iter__(self):
+        return iter(self._s.ids)
+
+    def __len__(self):
+        return self._s.count
+
+
+def from_map(m: dict) -> Model:
+    """A model from a hand-built {'header': [...], 'entities': {id: record}} dict (str or bytes)."""
+    enc = lambda v: v.encode('utf-8') if isinstance(v, str) else v
+    ids = array('q', m['entities'].keys())
+    stmts = [b'#%d=%s;' % (i, enc(r)) for i, r in m['entities'].items()]
+    model = Model([enc(h) for h in m['header']], enc(m.get('data_params', b'')), enc(m.get('eol', b'\n')), stmts, ids, True)
+    return finish_store(model, lambda i: 0)
+
+
+# ------------------------------------------------------------------------------------------------ parser
+
+_REC = rb"[A-Za-z0-9_]*\([^;'/\x00-\x20]*(?:'[^']*'[^;'/\x00-\x20]*)*\)"
+_STMT = re.compile(rb"[\x00-\x20]*(#([1-9][0-9]*|0)=" + _REC + rb";)")
+
+
+def _fast_data(data: bytes, i: int, eol: bytes):
+    """Reads the DATA section in one step when every statement in it is already canonical and has no comment: one
+    regular expression finds the statements, and a check proves that nothing but whitespace lies between them.
+    Returns (statements, ids, end) or None, in which case the statements are read one by one."""
+    end = data.rfind(b'END-ISO-10303-21;')
+    end = data.rfind(b'ENDSEC', i, end) if end >= 0 else -1
+    if end < 0:
+        return None
+    found = _STMT.findall(data, i, end)
+    if not found:
+        return None
+    stmts = list(map(itemgetter(0), found))
+    ids = array('q', map(int, map(itemgetter(1), found)))
+    del found
+    first = data.find(b'#', i, end)
+    joined = eol.join(stmts)
+    ok = (not data[i:first].translate(None, WHITESPACE) and data.startswith(joined, first)
+          and not data[first + len(joined):end].translate(None, WHITESPACE))
+    del joined
+    if not ok:  # not one statement per line: count the bytes that are not whitespace instead
+        inside = sum(map(len, map(lambda s: s.translate(None, WHITESPACE), stmts)))
+        ok = len(data[i:end].translate(None, WHITESPACE)) == inside
+    return (stmts, ids, end) if ok else None
+
+
+class _Parser:
+    def __init__(self):
+        self._chunks = []
+
+    def push(self, chunk):
+        """Adds a piece of the file (bytes or str; all pieces of the same kind)."""
+        self._chunks.append(chunk)
+
+    def end(self) -> Model:
+        """Reads the collected pieces and returns the model."""
+        if not self._chunks:
+            return _parse(b'', False)
+        if isinstance(self._chunks[0], str):
+            return _parse(''.join(self._chunks).encode('utf-8', 'surrogateescape'), True)
+        return _parse(b''.join(self._chunks), False)
+
+
+def create_parser() -> _Parser:
+    """A parser fed with push(chunk) and finished with end(). Unlike src/ifcmerge.js it collects the pieces and reads
+    them at end(), because Python reads a whole file in one call and the fast path needs the text in one piece."""
+    return _Parser()
+
+
+def _parse(data: bytes, is_text: bool) -> Model:
+    n = len(data)
+    i = 3 if data.startswith(b'\xef\xbb\xbf') else 0
+    k = data.find(b'\n')
+    eol = b'\r\n' if k > 0 and data[k - 1] == 13 else b'\n'
+    header, stmts, ids = [], [], array('q')
+    data_params = None
+    # 0 before ISO-10303-21, 1 before HEADER, 2 in HEADER, 3 between sections, 4 in DATA, 5 after END-ISO-10303-21.
+    state = 0
+    data_sections = 0
+    line_at = lambda pos: data.count(b'\n', 0, pos) + 1
+    done = i  # everything before this was read completely
+    while state != 5:
+        while i < n:
+            c = data[i]
+            if c <= 32:
+                i += 1
+                continue
+            if c == SLASH and i + 1 < n and data[i + 1] == STAR:
+                e = data.find(b'*/', i + 2)
+                if e < 0:
+                    i = n + 1
+                    break
+                i = e + 2
+                continue
+            break
+        if i >= n:
+            if i > n or done < n and data[done:n].translate(None, WHITESPACE):
+                raise ParseError('Unexpected end of input inside a statement, string or comment', line_at(done))
+            break
+        e, dirty = scan_statement(data, i, n)
+        if e < 0:
+            raise ParseError('Unexpected end of input inside a statement, string or comment', line_at(done))
+        if state == 4 and data[i] == HASH:
+            _entity(data, i, e, dirty, stmts, ids, line_at)
+        else:
+            st = canonical(data, i, e) if dirty else data[i:e]
+            if state == 0:
+                if st != b'ISO-10303-21':
+                    raise ParseError('Expected ISO-10303-21;', line_at(i))
+                state = 1
+            elif state == 1:
+                if st != b'HEADER':
+                    raise ParseError('Expected HEADER;', line_at(i))
+                state = 2
+            elif state == 2:
+                if st == b'ENDSEC':
+                    state = 3
+                elif st.find(b'(') <= 0 or st[-1] != CLOSE:
+                    raise ParseError('Bad header record', line_at(i))
+                else:
+                    header.append(st)
+            elif state == 3:
+                if st == b'DATA' or st.startswith(b'DATA('):
+                    data_sections += 1
+                    if data_sections > 1:
+                        raise ParseError('Only one DATA section is supported', line_at(i))
+                    data_params = st[4:]
+                    state = 4
+                    fast = _fast_data(data, e + 1, eol)
+                    if fast is not None:
+                        stmts, ids, e = fast[0], fast[1], fast[2] - 1
+                elif st == b'END-ISO-10303-21':
+                    state = 5
+                else:
+                    raise ParseError('Expected DATA; or END-ISO-10303-21;', line_at(i))
+            else:
+                if st != b'ENDSEC':
+                    raise ParseError('Expected an entity instance or ENDSEC;', line_at(i))
+                state = 3
+        i = e + 1
+        done = i
+    if state != 5:
+        raise ParseError('Missing END-ISO-10303-21;', data.count(b'\n') + 1)
+    if data_params is None:
+        raise ParseError('Missing DATA section', data.count(b'\n') + 1)
+    model = Model(header, data_params, eol, stmts, ids, is_text)
+
+    def line_of(i):
+        pos = data.find(stmts[i])
+        return line_at(pos if pos >= 0 else 0)
+
+    return finish_store(model, line_of)
+
+
+def _entity(data, s, e, dirty, stmts, ids, line_at):
+    """Reads one entity instance #id=record (rules 2.5) into the store."""
+    k = s + 1
+    while k < e and 48 <= data[k] <= 57:
+        k += 1
+    digits = k - s - 1
+    id_ = int(data[s + 1:k]) if digits else 0
+    if digits > 0 and not dirty and data[k] == EQUALS:
+        rec = data[k + 1:e]
+    else:
+        st = canonical(data, s, e)
+        q = st.find(b'=')
+        if digits == 0 or q != digits + 1:
+            raise ParseError('Bad entity instance name', line_at(s))
+        rec = st[q + 1:]
+    if rec.find(b'(') < 0 or rec[-1:] != b')':
+        raise ParseError(f'Bad record for #{id_}', line_at(s))
+    stmts.append(b'#%d=%s;' % (id_, rec))
+    ids.append(id_)
+
+
+def parse(text) -> Model:
+    """Parses a STEP file, given as bytes or str, into a model (rules 2)."""
+    if isinstance(text, str):
+        return _parse(text.encode('utf-8', 'surrogateescape'), True)
+    return _parse(bytes(text), False)
+
+
+# ------------------------------------------------------------------------------------------------ records
+
+_TOKENS = re.compile(rb"'[^']*'|[(),]")
+_REF_TOKENS = re.compile(rb"'[^']*'|#([0-9]+)|[(),]")
+_STRING_OR_REF = re.compile(rb"('[^']*')|#([0-9]+)")
+_REF = re.compile(rb"#[0-9]+")
+
+
+def split_top(s: bytes, open_: int, close: int) -> list[bytes]:
+    """Splits the parenthesised list s[open_] .. s[close] into its top-level items."""
+    out = []
+    if close == open_ + 1:
+        return out
+    depth = 0
+    start = open_ + 1
+    for m in _TOKENS.finditer(s, open_ + 1, close):
+        c = s[m.start()]
+        if c == OPEN:
+            depth += 1
+        elif c == CLOSE:
+            depth -= 1
+        elif c == COMMA and depth == 0:
+            out.append(s[start:m.start()])
+            start = m.start() + 1
+    out.append(s[start:close])
+    return out
+
+
+def split_record(rec: bytes):
+    """The type name and attribute texts of a simple record, or None for a complex instance (rules 2.5)."""
+    p = rec.find(b'(')
+    if p <= 0:
+        return None
+    return rec[:p], split_top(rec, p, len(rec) - 1)
+
+
+def type_of(rec: bytes):
+    p = rec.find(b'(')
+    return rec[:p] if p > 0 else None
+
+
+def for_each_ref(rec: bytes, fn) -> None:
+    """Calls fn(id, attribute_index) for every reference outside strings; the index is None for complex instances."""
+    if b'#' not in rec:
+        return
+    complex_ = rec[0] == OPEN
+    depth = 0
+    attr = 0
+    for m in _REF_TOKENS.finditer(rec):
+        if m.group(1) is not None:
+            fn(int(m.group(1)), None if complex_ else attr)
+            continue
+        c = rec[m.start()]
+        if c == OPEN:
+            depth += 1
+        elif c == CLOSE:
+            depth -= 1
+        elif c == COMMA and depth == 1:
+            attr += 1
+
+
+def rewrite_refs(rec: bytes, map_: dict) -> tuple[bytes, bool]:
+    """The record with every reference #n that map_ holds replaced by #map_[n], and whether anything was replaced;
+    strings are left alone (rules 4.3)."""
+    if b'#' not in rec:
+        return rec, False
+    hit = False
+
+    def repl(m):
+        nonlocal hit
+        if m.group(2) is not None:
+            to = map_.get(int(m.group(2)))
+            if to is not None:
+                hit = True
+                return b'#%d' % to
+        return m.group(0)
+
+    out = _STRING_OR_REF.sub(repl, rec)
+    return (out, True) if hit else (rec, False)
+
+
+def is_ref(tok: bytes) -> bool:
+    return _REF.fullmatch(tok) is not None
+
+
+def ref_list(v: bytes):
+    """The items of a list of references, [] for $, or None when the value is anything else (rules 5.4)."""
+    if v == b'$':
+        return []
+    if len(v) < 2 or v[0] != OPEN or v[-1] != CLOSE:
+        return None
+    items = split_top(v, 0, len(v) - 1)
+    return items if all(map(is_ref, items)) else None
+
+
+# Attributes merged as unordered sets of references (rules 5.4).
+SET_ATTRIBUTES = {
+    b'IFCPROPERTYSET': 4,
+    b'IFCCOMPLEXPROPERTY': 3,
+    b'IFCELEMENTQUANTITY': 5,
+    b'IFCPRESENTATIONLAYERASSIGNMENT': 2,
+    b'IFCPRESENTATIONLAYERWITHSTYLE': 2,
+    b'IFCEXTERNALREFERENCERELATIONSHIP': 3,
+}
+TYPE_OBJECTS = {b'IFCTYPEOBJECT', b'IFCTYPEPRODUCT', b'IFCTYPEPROCESS', b'IFCTYPERESOURCE', b'IFCDOORSTYLE',
+                b'IFCWINDOWSTYLE'}
+
+
+def is_set_attribute(type_: bytes, i: int) -> bool:
+    t = type_.upper()
+    if t.startswith(b'IFCREL'):
+        return t != b'IFCRELNESTS' and t != b'IFCRELAXATION'
+    if t in SET_ATTRIBUTES:
+        return SET_ATTRIBUTES[t] == i
+    return i == 5 and (t in TYPE_OBJECTS or t.endswith(b'TYPE'))
+
+
+def merge_set(b: bytes, o: bytes, t: bytes):
+    """Merges three versions of a set of references, or returns None when one of them is not such a set (rules 5.4)."""
+    bl, ol, tl = ref_list(b), ref_list(o), ref_list(t)
+    if bl is None or ol is None or tl is None:
+        return None
+    bs, os_, ts = set(bl), set(ol), set(tl)
+    seen, out = set(), []
+    for x in bl:
+        if x in os_ and x in ts and x not in seen:
+            seen.add(x)
+            out.append(x)
+    for x in chain(ol, tl):
+        if x not in bs and x not in seen:
+            seen.add(x)
+            out.append(x)
+    out.sort()  # as text, byte by byte (rules 5.4)
+    if not out:
+        return b'$' if o == b'$' or t == b'$' else b'()'
+    return b'(' + b','.join(out) + b')'
+
+
+def attr_of(rec, attr):
+    if rec is None:
+        return None
+    if attr is None:
+        return rec
+    s = split_record(rec)
+    if s is None:
+        return rec
+    return s[1][attr] if attr < len(s[1]) else None
+
+
+def keyed(records):
+    keys, map_, seen = [], {}, {}
+    for rec in records:
+        name = type_of(rec) or rec
+        k = seen.get(name, 0) + 1
+        seen[name] = k
+        key = name if k == 1 else name + b'#%d' % k
+        keys.append(key)
+        map_[key] = rec
+    return keys, map_
+
+
+def _str(v):
+    """A report value: bytes as text, None as None."""
+    return None if v is None else v.decode('utf-8', 'replace')
+
+
+def _conflict(kind, section, id_, entity, attribute, ref, base, ours, theirs):
+    return {'kind': kind, 'section': section, 'id': id_ if section == 'data' else _str(id_), 'entity': _str(entity),
+            'attribute': attribute, 'ref': ref, 'base': _str(base), 'ours': _str(ours), 'theirs': _str(theirs)}
+
+
+def _conflict_key(c):
+    header = c['section'] == 'header'
+    return (0 if header else 1, 0 if header else c['id'], c['id'] if header else '',
+            -1 if c['attribute'] is None else c['attribute'], c['kind'], -1 if c['ref'] is None else c['ref'],
+            c['ours'] is None)
+
+
+def _as_model(x, name) -> Model:
+    if isinstance(x, (str, bytes, bytearray)):
+        try:
+            return parse(x)
+        except ParseError as e:
+            e.args = (f'{name}: {e.args[0]}',)
+            e.input = name
+            raise
+    if isinstance(x, Model):
+        return x
+    if isinstance(x, Mapping) and 'entities' in x and 'header' in x:
+        return from_map(x)
+    raise TypeError(f'{name}: expected STEP text or a parsed model')
+
+
+# ------------------------------------------------------------------------------------------------ output
+
+def _write(header, data_params, eol, body) -> bytes:
+    """The file: header, then the statements of body in order, then the trailer (rules 10)."""
+    head = [b'ISO-10303-21;', b'HEADER;', *(h + b';' for h in header), b'ENDSEC;', b'DATA' + (data_params or b'') + b';']
+    return eol.join(chain(head, body, (b'ENDSEC;', b'END-ISO-10303-21;', b'')))
+
+
+def _in_id_order(S: Model):
+    """Store indexes in ascending id order."""
+    return range(S.count) if S.sorted else sorted(range(S.count), key=S.ids.__getitem__)
+
+
+def serialize(model, eol=None):
+    """Writes a model as STEP text in canonical form, entities in ascending id order (rules 10): bytes, or str when
+    the model was parsed from str. `eol` overrides the line break."""
+    m = model if isinstance(model, Model) else from_map(model)
+    stmts = m.stmts
+    body = stmts[:m.count] if m.sorted else map(stmts.__getitem__, _in_id_order(m))
+    out = _write(m.header, m.data_params, eol or m.eol, body)
+    return out.decode('utf-8', 'surrogateescape') if m.is_text else out
+
+
+# ------------------------------------------------------------------------------------------------ merge
+
+def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True, resolve_owner_history: bool = True,
+          partial: bool = False) -> dict:
+    """Three-way merge of base, ours and theirs (rules 3-10); each is STEP text (bytes or str) or a parsed model.
+
+    Returns {'ok', 'text', 'conflicts', 'resolved', 'stats'} like src/ifcmerge.js; text is bytes, or str when base was
+    given as str, and None when the merge fails (unless partial).
+    """
+    t0 = time.perf_counter()
+    B, O, T = _as_model(base, 'base'), _as_model(ours, 'ours'), _as_model(theirs, 'theirs')
+    t1 = time.perf_counter()
+    renumber_ours = renumber != 'theirs'
+    SR, SK = (O, T) if renumber_ours else (T, O)
+    conflicts, conflict_ids, resolved, conflict_records = [], set(), [], []
+    counts = {'attributeMerges': 0, 'setMerges': 0}
+    side = {'ours': {'entities': O.count, 'added': 0, 'changed': 0, 'deleted': 0},
+            'theirs': {'entities': T.count, 'added': 0, 'changed': 0, 'deleted': 0}}
+
+    def o_rec(id_):
+        j = index_of(O, id_)
+        return None if j < 0 else rec_at(O, j)
+
+    def t_rec(id_):
+        j = index_of(T, id_)
+        return None if j < 0 else rec_at(T, j)
+
+    def owner_ref(S, v):
+        # Whether v is $ or a reference to an IFCOWNERHISTORY in store S (rules 5.5).
+        if v == b'$':
+            return True
+        if not is_ref(v):
+            return False
+        j = index_of(S, int(v[1:]))
+        return j >= 0 and (type_of(rec_at(S, j)) or b'').upper() == b'IFCOWNERHISTORY'
+
+    def add_conflict(c):
+        conflicts.append(c)
+        if c['section'] == 'data':
+            conflict_ids.add(c['id'])
+
+    def merge_attributes(section, id_, b, o, t, o_raw, t_raw):
+        bs, os_, ts = split_record(b), split_record(o), split_record(t)
+        if (bs is None or os_ is None or ts is None or bs[0] != os_[0] or bs[0] != ts[0]
+                or len(bs[1]) != len(os_[1]) or len(bs[1]) != len(ts[1])):
+            add_conflict(_conflict('entity', section, id_, type_of(b), None, None, b, o_raw, t_raw))
+            return b if partial else None
+        type_, battrs = bs
+        attrs = [None] * len(battrs)
+        conflict = False
+        o_attrs = t_attrs = None
+        for i, (bi, oi, ti) in enumerate(zip(battrs, os_[1], ts[1])):
+            if oi == bi or oi == ti:
+                attrs[i] = ti
+                continue
+            if ti == bi:
+                attrs[i] = oi
+                continue
+            if section == 'data' and set_merge and is_set_attribute(type_, i):
+                v = merge_set(bi, oi, ti)
+                if v is not None:
+                    attrs[i] = v
+                    counts['setMerges'] += 1
+                    continue
+            if section == 'header' and type_ == b'FILE_NAME' and i == 1:
+                attrs[i] = oi if oi > ti else ti
+                continue
+            if o_attrs is None:
+                o_attrs = os_[1] if o_raw == o else split_record(o_raw)[1]
+                t_attrs = ts[1] if t_raw == t else split_record(t_raw)[1]
+            if section == 'data' and resolve_owner_history and (type_.upper() == b'IFCOWNERHISTORY' or (
+                    owner_ref(B, bi) and owner_ref(O, o_attrs[i]) and owner_ref(T, t_attrs[i]))):
+                # Owner history: the side that keeps its ids wins (rules 5.5).
+                attrs[i] = ti if renumber_ours else oi
+                c = _conflict('owner-history', section, id_, type_, i, None, bi, o_attrs[i], t_attrs[i])
+                c['chosen'] = 'theirs' if renumber_ours else 'ours'
+                resolved.append(c)
+                continue
+            add_conflict(_conflict('attribute', section, id_, type_, i, None, bi, o_attrs[i], t_attrs[i]))
+            conflict = True
+            attrs[i] = bi
+        if conflict and not partial:
+            return None
+        if not conflict:
+            counts['attributeMerges'] += 1
+        return type_ + b'(' + b','.join(attrs) + b')'
+
+    # 1. Additions, collisions and renumbering (rules 4).
+    added_o = list(compress(range(O.count), map(lt, lookup(B, O.ids), repeat(0))))
+    added_t = list(compress(range(T.count), map(lt, lookup(B, T.ids), repeat(0))))
+    side['ours']['added'] = len(added_o)
+    side['theirs']['added'] = len(added_t)
+    # An id both sides added with the same record is one shared addition; a collision is an id both added differently.
+    added_r, added_k = (added_o, added_t) if renumber_ours else (added_t, added_o)
+    collision = False
+    own_r = own_k = 0
+    for j in added_r:
+        k = index_of(SK, SR.ids[j])
+        if k < 0:
+            own_r += 1
+        elif SK.stmts[k] != SR.stmts[j]:
+            collision = True
+    for j in added_k:
+        if index_of(SR, SK.ids[j]) < 0:
+            own_k += 1
+    map_ = None
+    if collision or (own_r > 0 and own_k > 0):
+        # With a collision every addition of the renumbered side moves; otherwise all but the shared ones (rules 4.2).
+        map_ = {}
+        moving = sorted(SR.ids[j] for j in added_r if collision or index_of(SK, SR.ids[j]) < 0)
+        nxt = max(B.max_id, SK.max_id) + 1
+        for id_ in moving:
+            map_[id_] = nxt
+            nxt += 1
+
+    def moved(id_):
+        return map_ is not None and id_ in map_
+
+    # 2. Records present in base (rules 5 and 6). The base entities that neither side touched keep decision BASE;
+    #    they are found in bulk, and the rest go through the same steps as in src/ifcmerge.js.
+    n_b = B.count
+    b_stmts = B.stmts
+    o_al = list(map(O.stmts.__getitem__, lookup(O, B.ids)))
+    t_al = list(map(T.stmts.__getitem__, lookup(T, B.ids)))
+    candidates = sorted(set(compress(range(n_b), map(ne, b_stmts, o_al)))
+                        | set(compress(range(n_b), map(ne, b_stmts, t_al))))
+    decision, strings, touched = {}, {}, []
+    deletions = 0
+    kept = n_b
+    for i in candidates:
+        id_ = B.ids[i]
+        b = rec_at(B, i)
+        o_raw = None if o_al[i] is None else stmt_record(o_al[i])
+        t_raw = None if t_al[i] is None else stmt_record(t_al[i])
+        oc = o_raw is not None and o_al[i] != b_stmts[i]
+        tc = t_raw is not None and t_al[i] != b_stmts[i]
+        if o_raw is None:
+            side['ours']['deleted'] += 1
+        elif oc:
+            side['ours']['changed'] += 1
+        if t_raw is None:
+            side['theirs']['deleted'] += 1
+        elif tc:
+            side['theirs']['changed'] += 1
+        o, t, o_new, t_new = o_raw, t_raw, False, False
+        if map_ is not None:
+            if renumber_ours:
+                if oc:
+                    o, o_new = rewrite_refs(o, map_)
+            elif tc:
+                t, t_new = rewrite_refs(t, map_)
+        if o is None or t is None:
+            kept -= 1
+            if o is None and t is None or not (tc if o is None else oc):
+                decision[i] = DELETED
+                deletions += 1
+                continue
+            add_conflict(_conflict('delete-modify', 'data', id_, type_of(b), None, None, b, o_raw, t_raw))
+            conflict_records.append((id_, b, o_raw, t_raw))
+            decision[i] = BASE if partial else EXCLUDED
+            if partial:
+                kept += 1
+                touched.append(i)
+            continue
+        touched.append(i)
+        if not oc:
+            if t_new:
+                strings[i] = t
+                decision[i] = STRING
+            else:
+                decision[i] = THEIRS
+            continue
+        if not tc or o == t:
+            if o_new:
+                strings[i] = o
+                decision[i] = STRING
+            else:
+                decision[i] = OURS
+            continue
+        before = len(conflicts)
+        m = merge_attributes('data', id_, b, o, t, o_raw, t_raw)
+        if len(conflicts) > before:
+            conflict_records.append((id_, b, o_raw, t_raw))
+        if m is None:
+            decision[i] = EXCLUDED
+            kept -= 1
+            touched.pop()
+        else:
+            strings[i] = m
+            decision[i] = STRING
+
+    def base_record(i, d):
+        if d == STRING:
+            return strings[i]
+        if d == OURS:
+            return stmt_record(o_al[i])
+        if d == THEIRS:
+            return stmt_record(t_al[i])
+        return rec_at(B, i)
+
+    # 3. Added records (rules 4), sorted by their output id.
+    adds = []  # (output id, store, index, rewrite)
+    for j in added_r:
+        id_ = SR.ids[j]
+        adds.append((map_[id_] if moved(id_) else id_, SR, j, map_ is not None))
+    for j in added_k:
+        id_ = SK.ids[j]
+        if moved(id_) or index_of(SR, id_) < 0:
+            adds.append((id_, SK, j, False))
+        # otherwise a shared addition, written once from the renumbered side's copy
+    adds.sort(key=itemgetter(0))
+
+    def add_record(x):
+        rec = rec_at(x[1], x[2])
+        return rewrite_refs(rec, map_)[0] if x[3] else rec
+
+    def shared(id_):
+        return not moved(id_) and index_of(O, id_) >= 0 and index_of(T, id_) >= 0
+
+    # 4. References to deleted entities, in records that a side added or changed (rules 7).
+    if deletions > 0:
+        seen = set()
+
+        def check(id_, rec, report):
+            def visit(ref, attr):
+                j = index_of(B, ref)
+                if j < 0 or decision.get(j) != DELETED or ref in conflict_ids:
+                    return
+                key = (id_, attr, ref)
+                if key in seen:
+                    return
+                seen.add(key)
+                rid, vb, vo, vt = report()
+                conflicts.append(_conflict('reference-to-deleted', 'data', rid, type_of(rec), attr, ref,
+                                           attr_of(vb, attr), attr_of(vo, attr), attr_of(vt, attr)))
+            for_each_ref(rec, visit)
+
+        for i in touched:
+            id_ = B.ids[i]
+            if id_ in conflict_ids:
+                continue
+            check(id_, base_record(i, decision[i]), lambda id_=id_, i=i: (id_, rec_at(B, i), o_rec(id_), t_rec(id_)))
+        # Records in conflict: each side's own version (rules 7).
+        for id_, b, o_raw, t_raw in conflict_records:
+            for rec in (o_raw, t_raw):
+                if rec is not None:
+                    check(id_, rec, lambda id_=id_, b=b, o_raw=o_raw, t_raw=t_raw: (id_, b, o_raw, t_raw))
+        for x in adds:
+            def report(x=x):
+                orig = x[1].ids[x[2]]
+                rec = rec_at(x[1], x[2])
+                both = shared(orig)
+                if x[1] is O:
+                    return orig, None, rec, t_rec(orig) if both else None
+                return orig, None, o_rec(orig) if both else None, rec
+            check(x[0], add_record(x), report)
+
+    # 5. Header (rules 8).
+    hb_keys, hb = keyed(B.header)
+    ho_keys, ho = keyed(O.header)
+    ht_keys, ht = keyed(T.header)
+    header = []
+    for key in hb_keys:
+        b, o, t = hb[key], ho.get(key), ht.get(key)
+        oc = o is not None and o != b
+        tc = t is not None and t != b
+        if o is None or t is None:
+            if o is None and t is None or not (tc if o is None else oc):
+                continue
+            add_conflict(_conflict('delete-modify', 'header', key, type_of(b), None, None, b, o, t))
+            if partial:
+                header.append(b)
+            continue
+        r = t if not oc else o if not tc or o == t else merge_attributes('header', key, b, o, t, o, t)
+        if r is not None:
+            header.append(r)
+    added_keys = [k for k in ho_keys if k not in hb] + [k for k in ht_keys if k not in hb and k not in ho]
+    for key in sorted(added_keys):
+        o, t = ho.get(key), ht.get(key)
+        if o is not None and t is not None and o != t:
+            add_conflict(_conflict('entity', 'header', key, type_of(o), None, None, None, o, t))
+            continue
+        header.append(o if o is not None else t)
+
+    # 6. Partial output: deleted entities that conflicts still refer to are restored from base (rules 9.3).
+    if partial and conflicts:
+        work = []
+
+        def restore(ref, attr=None):
+            nonlocal kept
+            j = index_of(B, ref)
+            if j >= 0 and decision.get(j) == DELETED:
+                decision[j] = BASE
+                kept += 1
+                work.append(rec_at(B, j))
+
+        for id_ in list(conflict_ids):
+            i = index_of(B, id_)
+            if i >= 0:
+                for_each_ref(base_record(i, decision.get(i, BASE)), restore)
+        for c in list(conflicts):
+            if c['kind'] == 'reference-to-deleted':
+                restore(c['ref'])
+        while work:
+            for_each_ref(work.pop(), restore)
+
+    conflicts.sort(key=_conflict_key)
+    resolved.sort(key=_conflict_key)
+    t2 = time.perf_counter()
+    ok = not conflicts
+    text = None
+    if ok or partial:
+        body = list(b_stmts[:n_b]) if B.sorted else [b_stmts[i] for i in _in_id_order(B)]
+        if decision:
+            pos = range(n_b) if B.sorted else {i: p for p, i in enumerate(_in_id_order(B))}
+            for i, d in decision.items():
+                p = pos[i]
+                if d == DELETED or d == EXCLUDED:
+                    body[p] = None
+                elif d == STRING:
+                    body[p] = b'#%d=%s;' % (B.ids[i], strings[i])
+                elif d == OURS:
+                    body[p] = o_al[i]
+                elif d == THEIRS:
+                    body[p] = t_al[i]
+            body = list(filter(None, body))
+        if adds:
+            new = [b'#%d=%s;' % (x[0], add_record(x)) if x[3] or x[0] != x[1].ids[x[2]] else x[1].stmts[x[2]]
+                   for x in adds]
+            if adds[0][0] > B.max_id:
+                body.extend(new)
+            else:  # additions among base's ids: merge the two sorted sequences by id
+                ids = map(lambda s: int(s[1:s.index(b'=')]), body)
+                pairs = sorted(chain(zip(ids, body), zip(map(itemgetter(0), adds), new)), key=itemgetter(0))
+                body = list(map(itemgetter(1), pairs))
+        text = _write(header, B.data_params, B.eol, body)
+        if B.is_text:
+            text = text.decode('utf-8', 'surrogateescape')
+    t3 = time.perf_counter()
+    return {
+        'ok': ok, 'text': text, 'conflicts': conflicts, 'resolved': resolved,
+        'stats': {
+            'base': {'entities': n_b}, 'ours': side['ours'], 'theirs': side['theirs'],
+            'renumbered': 0 if map_ is None else len(map_),
+            'renumberedSide': None if map_ is None else ('ours' if renumber_ours else 'theirs'),
+            'merged': {'entities': kept + len(adds)}, 'attributeMerges': counts['attributeMerges'],
+            'setMerges': counts['setMerges'], 'conflicts': len(conflicts), 'resolved': len(resolved),
+            'ms': {'parse': round((t1 - t0) * 1000), 'merge': round((t2 - t1) * 1000),
+                   'serialize': round((t3 - t2) * 1000)},
+        },
+    }
