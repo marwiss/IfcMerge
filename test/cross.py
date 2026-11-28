@@ -7,8 +7,9 @@
 # The merges are every corpus case under several options and with the sides swapped, and `count` random cases made
 # here with a seeded generator: a corpus file as base, edited on each side (changed attributes, deletions, additions
 # with colliding ids, members added to and removed from lists of references, new owner histories, type changes, header
-# changes with characters on both sides of U+FFFF, some edits made on both sides), and written with different line
-# breaks, order, whitespace and comments.
+# changes with characters on both sides of U+FFFF, guards for STEP ids, copies of objects with their GlobalId, some
+# edits made on both sides, a side written anew with other ids), and written with different line breaks, order,
+# whitespace and comments.
 # Some cases have sparse ids, and some are damaged so that they do not read. --keep leaves the files for inspection.
 import argparse
 import json
@@ -35,6 +36,7 @@ _TOKEN = re.compile(r"'(?:[^']|'')*'|[(),]|[^'(),]+")
 _STMT_TOKEN = re.compile(r"'(?:[^']|'')*'|[(),=;]|[^'(),=;]+")
 _REF_LIST = re.compile(r'\((#\d+(,#\d+)*)?\)')
 _REF = re.compile(r'#(\d+)')
+_WITH_GID = re.compile(r"^[A-Za-z0-9_]+\('[0-9A-Za-z_$]{22}'[,)]")
 
 
 def split_attrs(rec: str):
@@ -107,6 +109,7 @@ def make_edits(rng, model, hot, count, next_id, tag):
     rels = [i for i in ids if ents[i].upper().startswith(('IFCREL', 'IFCPROPERTYSET'))] or ids
     rooted = [i for i in ids if (split_attrs(ents[i]) or ('', []))[1][1:2] and _REF.fullmatch(split_attrs(ents[i])[1][1])]
     owners = [i for i in ids if ents[i].upper().startswith('IFCOWNERHISTORY(')]
+    with_gid = [i for i in ids if _WITH_GID.match(ents[i])]
     pick = lambda pool: rng.choice(hot) if hot and rng.random() < 0.5 else rng.choice(pool)
     edits, added = [], []
     for _ in range(count):
@@ -120,8 +123,14 @@ def make_edits(rng, model, hot, count, next_id, tag):
             next_id += rng.choice([1, 1, 1, 2, 10])
             attrs = [random_value(rng, ids + added) for _ in range(rng.randint(0, 6))]
             rec = join_attrs(rng.choice(TYPES), attrs)
-            if rng.random() < 0.08:
+            r = rng.random()
+            if r < 0.08:
                 rec = '(IFCA(1.)IFCB(%s))' % random_value(rng, ids + added)
+            elif r < 0.16:  # a guard for STEP ids, also one with spaces or leading zeros, or above its own id
+                value = rng.choice([str(id_ - 1), ' %d ' % (id_ - 1), '%04d' % (id_ - 1), str(id_ + 50)])
+                rec = "IFCDOCUMENTREFERENCE($,'%s','StepIdGuard',$,$)" % value
+            elif r < 0.24 and with_gid:  # a copy of an object with its GlobalId, which both sides may make
+                rec = ents[rng.choice(with_gid[:3])]
             edits.append(('add', id_, rec))
             added.append(id_)
         elif k < 0.82 and ids:
@@ -263,6 +272,9 @@ def random_case(rng, bases):
     ids = list(model['entities'])
     hot = rng.sample(ids, min(len(ids), 8))
     top = max(ids) + 1
+    if rng.random() < 0.15:  # base holds a guard for its highest id, as after deleting the instances above it
+        model['entities'][top + 5] = "IFCDOCUMENTREFERENCE($,'%d','StepIdGuard',$,$)" % (top + 4)
+        top += 6
     shared = make_edits(rng, model, hot, rng.randint(0, 4), top + 500, 'both')
     sides = []
     for n, tag in enumerate(('ours', 'theirs')):
@@ -275,6 +287,9 @@ def random_case(rng, bases):
         rng.shuffle(edits)
         for e in edits:
             apply_edit(side, e)
+        if rng.random() < 0.04:  # the side written anew with other ids, as after an export
+            shift = lambda i: i + 1000
+            side['entities'] = {shift(i): map_refs(r, shift) for i, r in side['entities'].items()}
         sides.append(side)
     style = lambda: {'eol': rng.choice(['\n', '\n', '\r\n']), 'dirty': rng.random() < 0.3, 'shuffle': rng.random() < 0.25,
                      'zeros': rng.random() < 0.15}
@@ -351,6 +366,7 @@ def main() -> int:
             return 2
         js = json.loads((tmp / 'results.json').read_text('utf-8'))
         failures = 0
+        kinds = {}
         seen = {'merged': 0, 'conflicts': 0, 'partial': 0, 'error': 0, 'renumbered': 0, 'resolved': 0, 'setMerges': 0}
         for i, job in enumerate(jobs):
             py, text = python_result(job)
@@ -372,12 +388,15 @@ def main() -> int:
                 seen['error'] += 1
                 continue
             seen['merged' if py['ok'] else 'partial' if py['text'] else 'conflicts'] += 1
+            for c in py['conflicts']:
+                kinds[c['kind']] = kinds.get(c['kind'], 0) + 1
             for k in ('renumbered', 'resolved', 'setMerges'):
                 seen[k] += 1 if py['stats'][k] else 0
         print(f'{len(jobs)} merges ({corpus_jobs} from the corpus, {args.count} random with seed {args.seed}): '
               f'{seen["merged"]} merged, {seen["conflicts"]} failed on conflicts, {seen["partial"]} partial, '
               f'{seen["error"]} did not read; {seen["renumbered"]} renumbered, {seen["setMerges"]} merged sets, '
               f'{seen["resolved"]} resolved owner histories')
+        print('conflicts by kind: ' + ', '.join(f'{k} {n}' for k, n in sorted(kinds.items())))
         print(f'{failures} differences between JavaScript and Python')
         if failures and not args.keep:
             print('run again with --keep to inspect the files')
