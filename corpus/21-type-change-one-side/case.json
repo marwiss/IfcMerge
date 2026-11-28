@@ -4,7 +4,7 @@
   "expected": "merged",
   "conflicts": [],
   "ifcmerge": {
-    "agrees": null,
-    "reason": "No reference result yet."
+    "agrees": false,
+    "reason": "ifcmerge fails on every class change, also one that only one side made (class_changed). A change that only one side made is taken, whatever it changes (rules 5.1)."
   }
 }

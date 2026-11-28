@@ -10,7 +10,7 @@ everything else that both sides changed differently is reported as a structured 
 **Status: trial.** This repository tests whether the method works as our own, small, dependency-free code. The first
 variant is JavaScript; after measurements on large models, the core may move to Rust with WebAssembly and Python
 bindings, or get a separate Python version written from the same rules and corpus. The corpus has been run through
-ifcmerge as a black box: 15 of the cases with a reference agree with it, and 5 differ on purpose, each with its reason.
+ifcmerge as a black box: 15 of the 21 cases agree with it, and 6 differ on purpose, each with its reason.
 
 ## Contents
 
