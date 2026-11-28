@@ -115,7 +115,9 @@ function variants(text, conflicts) {
   const renamed = [[], []], deleted = [[], []];
 
   sides.forEach((s, n) => {
-    const els = elements.slice(n * 700, n * 700 + 700);
+    // 600 to rename, 2 to copy and 124 to give a property set: 726 elements a side.
+    const els = elements.slice(n * 750, n * 750 + 750);
+    if (els.length < 726) throw new Error('the model has too few flow segments and fittings for these edits');
     for (let i = 0; i < 600; i++) {
       const a = attrs(rec(els[i]));
       a.list[2] = `'Renamed ${s.name} ${i}'`;
