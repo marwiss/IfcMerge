@@ -119,12 +119,13 @@ class Model:
     """
 
     __slots__ = ('header', 'data_params', 'eol', 'max_id', 'stmts', 'ids', 'table', 'index', 'sorted', 'is_text',
-                 'may_guard', 'guards', 'skip')
+                 'may_guard', 'guards', 'skip', 'shared_with')
 
     def __init__(self, header, data_params, eol, stmts, ids, is_text, may_guard=True):
         self.may_guard = may_guard  # whether the text may hold guards for STEP ids (rules 4.4)
         self.guards = None
         self.skip = None  # store indexes passed over: the guards, in a copy made by _hide_guards
+        self.shared_with = None  # the base model whose statement objects this model shares (share_statements)
         self.header = header
         self.data_params = data_params
         self.eol = eol
@@ -875,6 +876,20 @@ def _conflict_key(c):
             c['ours'] is None)
 
 
+def share_statements(S: Model, base: Model) -> Model:
+    """Lets S use base's statement objects where S has the same statement under the same id, so that a side that
+    changed little holds little of its own: on a large model this frees most of a side's memory. The model reads as
+    before; merge() does this itself, and a caller that parses one side at a time can do it after each one."""
+    if S is base or S.shared_with is base:
+        return S
+    own = S.stmts
+    theirs = map(base.stmts.__getitem__, lookup(base, S.ids))
+    S.stmts = [b if b == a else a for a, b in zip(own, theirs)]
+    S.stmts.append(None)
+    S.shared_with = base
+    return S
+
+
 def parse_input(x, name: str) -> Model:
     """The model of one of merge's inputs (STEP text or an already parsed model); a parse error names the input:
     `name` is 'base', 'ours' or 'theirs'."""
@@ -928,6 +943,8 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
     """
     t0 = time.perf_counter()
     B, O, T = parse_input(base, 'base'), parse_input(ours, 'ours'), parse_input(theirs, 'theirs')
+    share_statements(O, B)
+    share_statements(T, B)
     t1 = time.perf_counter()
     top_in = max(B.max_id, O.max_id, T.max_id)
 

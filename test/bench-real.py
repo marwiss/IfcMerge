@@ -4,7 +4,7 @@
 # the one JavaScript writes, and the two scripts print the same sha256. Each run is a fresh process, so that its peak
 # memory belongs to that run alone.
 #
-#   python -I test/bench-real.py <model.ifc> [--scenario conflicts|clean] [--runs 3]
+#   python -I test/bench-real.py <model.ifc> [--scenario conflicts|clean] [--runs 3] [--sequential]
 #
 # The edits and the scenarios are described at the top of test/bench-real.js.
 import argparse
@@ -246,19 +246,27 @@ def mb(b: int) -> int:
     return round(b / 1048576)
 
 
-def child(model: str, scenario: str) -> None:
+def child(model: str, scenario: str, sequential: bool) -> None:
     import ifcmerge_py as M
     base = Path(model).read_bytes()
     ours, theirs, expected = variants(base, scenario == 'conflicts')
     gen_peak = peak_bytes()
     t0 = time.perf_counter()
-    B, O, T = M.parse(base), M.parse(ours), M.parse(theirs)
+    if sequential:  # as the command line reads: one file at a time, each text let go once it is a model
+        B = M.parse(base)
+        del base
+        O = M.share_statements(M.parse(ours), B)
+        del ours
+        T = M.share_statements(M.parse(theirs), B)
+        del theirs
+    else:
+        B, O, T = M.parse(base), M.parse(ours), M.parse(theirs)
     t1 = time.perf_counter()
     r = M.merge(B, O, T, partial=scenario == 'conflicts')
     t2 = time.perf_counter()
     peak = peak_bytes()
     out = {
-        'lib': 'ifcmerge_py', 'scenario': scenario, 'output': 'bytes', 'ok': r['ok'], 'conflicts': len(r['conflicts']),
+        'lib': 'ifcmerge_py', 'scenario': scenario, 'output': 'bytes', 'reading': 'sequential' if sequential else 'texts held', 'ok': r['ok'], 'conflicts': len(r['conflicts']),
         'expectedConflicts': expected, 'kinds': ','.join(sorted(c['kind'] for c in r['conflicts'])),
         'renumbered': r['stats']['renumbered'], 'setMerges': r['stats']['setMerges'],
         'parse': round((t1 - t0) * 1000), 'merge': r['stats']['ms']['merge'], 'write': r['stats']['ms']['serialize'],
@@ -272,7 +280,8 @@ def parent(args) -> int:
     results = []
     for i in range(args.runs):
         p = subprocess.run([sys.executable, '-I', '-X', 'utf8', __file__, args.model, '--scenario', args.scenario,
-                            '--child'], capture_output=True, text=True, encoding='utf-8')
+                            '--child'] + (['--sequential'] if args.sequential else []),
+                           capture_output=True, text=True, encoding='utf-8')
         if p.returncode != 0:
             print(f'run {i + 1} failed: ' + ' | '.join(p.stderr.strip().splitlines()[-5:]))
             continue
@@ -294,12 +303,14 @@ def main() -> int:
     ap.add_argument('model')
     ap.add_argument('--scenario', choices=('conflicts', 'clean'), default='conflicts')
     ap.add_argument('--runs', type=int, default=3)
+    ap.add_argument('--sequential', action='store_true',
+                    help='read the files one at a time and let each text go, as the command line does')
     ap.add_argument('--child', action='store_true', help=argparse.SUPPRESS)
     args = ap.parse_args()
     if not Path(args.model).is_file():
         ap.error('the model does not exist')
     if args.child:
-        child(args.model, args.scenario)
+        child(args.model, args.scenario, args.sequential)
         return 0
     return parent(args)
 

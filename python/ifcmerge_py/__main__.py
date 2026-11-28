@@ -22,7 +22,7 @@ import os
 import sys
 import tempfile
 
-from .core import VERSION, ParseError, merge, parse_input
+from .core import VERSION, ParseError, merge, parse_input, share_statements
 
 EXIT_MERGED, EXIT_CONFLICTS, EXIT_ERROR = 0, 1, 2
 
@@ -91,7 +91,8 @@ def main(argv=None) -> int:
         except OSError as e:
             return _fail(args, 'IFCMERGE_IO', f'{name}: cannot read {getattr(args, name)}: {e.strerror or e}', name)
         try:
-            models.append(parse_input(text, name))  # each text is let go as soon as it is read into a model
+            model = parse_input(text, name)  # each text is let go as soon as it is read into a model
+            models.append(share_statements(model, models[0]) if models else model)
         except ParseError as e:
             return _fail(args, e.code, str(e), e.input, e.line)
         del text
