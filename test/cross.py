@@ -1,0 +1,368 @@
+# Cross-check of the two implementations: the same merges run with src/ifcmerge.js (through test/cross.js, in Node)
+# and with python/ifcmerge_py, and must give the same bytes, the same conflicts, the same resolved conflicts, the same
+# statistics and, for input that does not read, the same error.
+#
+#   python -I test/cross.py [--seed 1] [--count 400] [--keep]
+#
+# The merges are every corpus case under several options and with the sides swapped, and `count` random cases made
+# here with a seeded generator: a corpus file as base, edited on each side (changed attributes, deletions, additions
+# with colliding ids, members added to and removed from lists of references, new owner histories, type changes, header
+# changes, some edits made on both sides), and written with different line breaks, order, whitespace and comments.
+# Some cases have sparse ids, and some are damaged so that they do not read. --keep leaves the files for inspection.
+import argparse
+import json
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CORPUS = ROOT / 'corpus'
+sys.path.insert(0, str(ROOT / 'python'))
+
+import ifcmerge_py as M  # noqa: E402
+
+OPTIONS = {'renumber': 'renumber', 'setMerge': 'set_merge', 'resolveOwnerHistory': 'resolve_owner_history',
+           'partial': 'partial'}
+
+# ---------------------------------------------------------------------------------------------------- records
+
+_TOKEN = re.compile(r"'(?:[^']|'')*'|[(),]|[^'(),]+")
+_STMT_TOKEN = re.compile(r"'(?:[^']|'')*'|[(),=;]|[^'(),=;]+")
+_REF_LIST = re.compile(r'\((#\d+(,#\d+)*)?\)')
+_REF = re.compile(r'#(\d+)')
+
+
+def split_attrs(rec: str):
+    """The type name and the top-level attributes of a simple record, or None for a complex one."""
+    p = rec.find('(')
+    if p <= 0:
+        return None
+    inner = rec[p + 1:-1]
+    if inner == '':
+        return rec[:p], []
+    out, cur, depth = [], [], 0
+    for tok in _TOKEN.findall(inner):
+        if tok == '(':
+            depth += 1
+        elif tok == ')':
+            depth -= 1
+        if tok == ',' and depth == 0:
+            out.append(''.join(cur))
+            cur = []
+        else:
+            cur.append(tok)
+    out.append(''.join(cur))
+    return rec[:p], out
+
+
+def join_attrs(type_: str, attrs) -> str:
+    return type_ + '(' + ','.join(attrs) + ')'
+
+
+def map_refs(rec: str, f) -> str:
+    """The record with every reference outside strings passed through f."""
+    return ''.join(tok if tok.startswith("'") else _REF.sub(lambda m: '#%d' % f(int(m.group(1))), tok)
+                   for tok in _TOKEN.findall(rec))
+
+
+# ---------------------------------------------------------------------------------------------------- generator
+
+STRINGS = ["'Wall'", "''", "'a''b'", "'x;y'", "'#12 is no reference'", "'/* no comment */'", "'tab\there'",
+           "'åäö €'", "'\\X2\\00E4\\X0\\'", "'emoji \U0001F600'", "'a,b(c)d'", "'two  spaces'", "'it''s'"]
+VALUES = ['$', '*', '.T.', '.NOTDEFINED.', '0.', '12.5', '-3.E-2', '42', "IFCLABEL('x')", 'IFCBOOLEAN(.F.)',
+          '(1.,2.,3.)', '((0.,0.),(1.,1.))', '()', '"0A1"']
+TYPES = ['IFCWALL', 'IFCPROPERTYSINGLEVALUE', 'IFCPROPERTYSET', 'IFCRELDEFINESBYPROPERTIES', 'IFCRELAGGREGATES',
+         'IFCRELNESTS', 'IFCCARTESIANPOINT', 'IFCWALLTYPE', 'IfcMixedCase', 'IFCELEMENTQUANTITY',
+         'IFCPRESENTATIONLAYERASSIGNMENT']
+GAPS = [' ', '  ', '\t', '/* c */', ' /* a ; b */ ', "/* it's */", None]  # None: a line break and two spaces
+
+
+def random_value(rng, ids) -> str:
+    k = rng.random()
+    if k < 0.2:
+        return rng.choice(STRINGS)
+    if k < 0.45:
+        return rng.choice(VALUES)
+    if k < 0.65 and ids:
+        return '#%d' % rng.choice(ids)
+    if k < 0.85 and ids:
+        return '(' + ','.join('#%d' % rng.choice(ids) for _ in range(rng.randint(0, 4))) + ')'
+    return "'%s %d'" % (rng.choice(['Name', 'Note', 'Text']), rng.randint(0, 5))
+
+
+def make_edits(rng, model, hot, count, next_id, tag):
+    """A list of edits for one side, as data, so that an edit can be applied to both sides."""
+    ents = model['entities']
+    ids = list(ents)
+    rels = [i for i in ids if ents[i].upper().startswith(('IFCREL', 'IFCPROPERTYSET'))] or ids
+    rooted = [i for i in ids if (split_attrs(ents[i]) or ('', []))[1][1:2] and _REF.fullmatch(split_attrs(ents[i])[1][1])]
+    owners = [i for i in ids if ents[i].upper().startswith('IFCOWNERHISTORY(')]
+    pick = lambda pool: rng.choice(hot) if hot and rng.random() < 0.5 else rng.choice(pool)
+    edits, added = [], []
+    for _ in range(count):
+        k = rng.random()
+        if k < 0.34 and ids:
+            edits.append(('set', pick(ids), rng.randrange(12), random_value(rng, ids + added)))
+        elif k < 0.48 and ids:
+            edits.append(('delete', pick(ids)))
+        elif k < 0.72:
+            id_ = next_id
+            next_id += rng.choice([1, 1, 1, 2, 10])
+            attrs = [random_value(rng, ids + added) for _ in range(rng.randint(0, 6))]
+            rec = join_attrs(rng.choice(TYPES), attrs)
+            if rng.random() < 0.08:
+                rec = '(IFCA(1.)IFCB(%s))' % random_value(rng, ids + added)
+            edits.append(('add', id_, rec))
+            added.append(id_)
+        elif k < 0.82 and ids:
+            edits.append(('member', pick(rels), rng.choice(ids + added), rng.random() < 0.35))
+        elif k < 0.88 and rooted and owners:
+            id_ = next_id
+            next_id += 1
+            edits.append(('add', id_, map_refs(ents[rng.choice(owners)], lambda r: r)[:-1] + ",'%s')" % tag))
+            edits.append(('set', pick(rooted), 1, '#%d' % id_))
+            added.append(id_)
+        elif k < 0.93 and ids:
+            edits.append(('type', pick(ids), rng.choice(TYPES)) if rng.random() < 0.5
+                         else ('arity', pick(ids), rng.random() < 0.5))
+        else:
+            edits.append(('header', rng.randrange(5), rng.randrange(8),
+                          rng.choice(["'2026-11-%02dT10:00:00'" % rng.randint(1, 28), "'x'", "('a','b')", '$'])))
+    return edits
+
+
+def apply_edit(model, e) -> None:
+    ents, kind = model['entities'], e[0]
+    if kind == 'add':
+        ents[e[1]] = e[2]
+        return
+    if kind == 'header':
+        header = model['header']
+        if e[1] == 4:
+            header.append("CUSTOM_RECORD(%s)" % e[3])
+        elif e[1] == 3 and len(header) > 3:
+            header.pop()
+        else:
+            s = split_attrs(header[e[1] % len(header)])
+            if s and s[1]:
+                s[1][e[2] % len(s[1])] = e[3]
+                header[e[1] % len(header)] = join_attrs(*s)
+        return
+    rec = ents.get(e[1])
+    if rec is None:
+        return
+    if kind == 'delete':
+        del ents[e[1]]
+        return
+    s = split_attrs(rec)
+    if s is None:
+        return
+    type_, attrs = s
+    if kind == 'set':
+        if attrs:
+            attrs[e[2] % len(attrs)] = e[3]
+    elif kind == 'member':
+        lists = [i for i, a in enumerate(attrs) if _REF_LIST.fullmatch(a)]
+        if not lists:
+            return
+        i = lists[-1]
+        members = [m for m in attrs[i][1:-1].split(',') if m]
+        if e[3] and members:
+            members.pop(e[2] % len(members))
+        else:
+            members.append('#%d' % e[2])
+        attrs[i] = '(' + ','.join(members) + ')'
+    elif kind == 'type':
+        type_ = e[2]
+    elif kind == 'arity':
+        if e[2] and attrs:
+            attrs.pop()
+        else:
+            attrs.append('$')
+    ents[e[1]] = join_attrs(type_, attrs)
+
+
+def write_step(model, rng, style) -> str:
+    """The model as STEP text in the given style: line break, order, and whitespace and comments in some statements."""
+    eol = style['eol']
+
+    def dress(stmt):
+        if not style['dirty'] or rng.random() > 0.3:
+            return stmt
+        out = []
+        for tok in _STMT_TOKEN.findall(stmt):
+            if tok in '(),=;' and rng.random() < 0.4:
+                gap = rng.choice(GAPS)
+                out.append(eol + '  ' if gap is None else gap)
+            out.append(tok)
+        return ''.join(out)
+
+    ids = list(model['entities'])
+    if style['shuffle']:
+        rng.shuffle(ids)
+    parts = ['ISO-10303-21;' + eol, 'HEADER;' + eol]
+    parts += [dress(h + ';') + eol for h in model['header']]
+    parts += ['ENDSEC;' + eol, 'DATA;' + eol]
+    for id_ in ids:
+        name = '#%04d' % id_ if style['zeros'] and rng.random() < 0.05 else '#%d' % id_
+        parts.append(dress(name + '=' + model['entities'][id_] + ';'))
+        parts.append(' ' if style['dirty'] and rng.random() < 0.1 else eol)
+    parts += [eol + 'ENDSEC;' + eol, 'END-ISO-10303-21;' + eol]
+    return ''.join(parts)
+
+
+def damage(text: str, rng, eol: str) -> str:
+    """The text made unreadable in one of the ways that rules 2 name."""
+    end = text.rfind('ENDSEC;')
+    kind = rng.randrange(6)
+    if kind == 0:
+        first = text.find('#', text.find('DATA;'))
+        return text[:end] + text[first:text.find(';', first) + 1] + eol + text[end:]
+    if kind == 1:
+        return text[:end] + "#99999001=IFCA('abc);" + eol + text[end:]
+    if kind == 2:
+        return text[:end] + '#99999001=IFCA;' + eol + text[end:]
+    if kind == 3:
+        return text[:text.rfind('END-ISO-10303-21;')]
+    if kind == 4:
+        return text[:end] + 'ENDSEC;' + eol + 'DATA;' + eol + text[end:]
+    return text[:end] + 'FOO;' + eol + text[end:]
+
+
+def random_case(rng, bases):
+    """One random case: (base, ours, theirs) as texts, and the options in the JavaScript spelling."""
+    src = M.parse(rng.choice(bases))
+    model = {'header': [h.decode('utf-8') for h in src.header], 'entities': dict(src.entities.items())}
+    if rng.random() < 0.12:  # sparse ids: the lookup by search instead of the dense table
+        f = lambda i: i * 100003 + 7
+        model['entities'] = {f(i): map_refs(r, f) for i, r in model['entities'].items()}
+    ids = list(model['entities'])
+    hot = rng.sample(ids, min(len(ids), 8))
+    top = max(ids) + 1
+    shared = make_edits(rng, model, hot, rng.randint(0, 4), top + 500, 'both')
+    sides = []
+    for n, tag in enumerate(('ours', 'theirs')):
+        start = top if n == 0 or rng.random() < 0.7 else top + rng.choice([3, 100])
+        own = make_edits(rng, model, hot, rng.choice([0, 1, 3, 6, 12]), start, tag)
+        side = {'header': list(model['header']), 'entities': dict(model['entities'])}
+        edits = own + shared
+        rng.shuffle(edits)
+        for e in edits:
+            apply_edit(side, e)
+        sides.append(side)
+    style = lambda: {'eol': rng.choice(['\n', '\n', '\r\n']), 'dirty': rng.random() < 0.3, 'shuffle': rng.random() < 0.25,
+                     'zeros': rng.random() < 0.15}
+    texts = [write_step(m, rng, style()) for m in (model, sides[0], sides[1])]
+    if rng.random() < 0.06:
+        i = rng.randrange(3)
+        texts[i] = damage(texts[i], rng, '\n')
+    options = {}
+    if rng.random() < 0.3:
+        options['renumber'] = 'theirs'
+    if rng.random() < 0.4:
+        options['partial'] = True
+    if rng.random() < 0.15:
+        options['setMerge'] = False
+    if rng.random() < 0.15:
+        options['resolveOwnerHistory'] = False
+    return texts, options
+
+
+# ---------------------------------------------------------------------------------------------------- the check
+
+def python_result(job):
+    read = lambda key: Path(job[key]).read_bytes()
+    try:
+        r = M.merge(read('base'), read('ours'), read('theirs'), **{OPTIONS[k]: v for k, v in job['options'].items()})
+    except M.ParseError as e:
+        return {'error': {'code': e.code, 'message': str(e), 'line': e.line, 'input': e.input}}, None
+    stats = dict(r['stats'])
+    del stats['ms']
+    return {'ok': r['ok'], 'text': r['text'] is not None, 'conflicts': r['conflicts'], 'resolved': r['resolved'],
+            'stats': stats}, r['text']
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description='Cross-check of src/ifcmerge.js and python/ifcmerge_py.')
+    ap.add_argument('--seed', type=int, default=1)
+    ap.add_argument('--count', type=int, default=400, help='the number of random cases')
+    ap.add_argument('--keep', action='store_true', help='keep the files of the run and say where they are')
+    args = ap.parse_args()
+    node = shutil.which('node')
+    if node is None:
+        print('node is not on the path')
+        return 2
+    tmp = Path(tempfile.mkdtemp(prefix='ifcmerge-cross-'))
+    try:
+        jobs = []
+        variants = [{}, {'partial': True}, {'renumber': 'theirs'}, {'setMerge': False}, {'resolveOwnerHistory': False}]
+        folders = sorted(d for d in CORPUS.iterdir() if (d / 'case.json').exists())
+        for d in folders:
+            paths = {k: str(d / (k + '.ifc')) for k in ('base', 'ours', 'theirs')}
+            for options in variants:
+                jobs.append({'name': d.name + ' ' + json.dumps(options), **paths, 'options': options})
+            swapped = {'base': paths['base'], 'ours': paths['theirs'], 'theirs': paths['ours']}
+            for options in ({}, {'renumber': 'theirs', 'partial': True}):
+                jobs.append({'name': d.name + ' swapped ' + json.dumps(options), **swapped, 'options': options})
+        corpus_jobs = len(jobs)
+        bases = [(d / f).read_bytes() for d in folders for f in ('base.ifc', 'ours.ifc', 'theirs.ifc')]
+        rng = random.Random(args.seed)
+        for n in range(args.count):
+            texts, options = random_case(rng, bases)
+            paths = {}
+            for key, text in zip(('base', 'ours', 'theirs'), texts):
+                paths[key] = str(tmp / f'r{n}.{key}.ifc')
+                Path(paths[key]).write_bytes(text.encode('utf-8'))
+            jobs.append({'name': f'random {n} (seed {args.seed}) ' + json.dumps(options), **paths, 'options': options})
+        (tmp / 'jobs.json').write_text(json.dumps(jobs), 'utf-8')
+        p = subprocess.run([node, str(ROOT / 'test' / 'cross.js'), str(tmp / 'jobs.json'), str(tmp)],
+                           capture_output=True, text=True, encoding='utf-8')
+        if p.returncode != 0:
+            print('node test/cross.js failed:\n' + p.stderr)
+            return 2
+        js = json.loads((tmp / 'results.json').read_text('utf-8'))
+        failures = 0
+        seen = {'merged': 0, 'conflicts': 0, 'partial': 0, 'error': 0, 'renumbered': 0, 'resolved': 0, 'setMerges': 0}
+        for i, job in enumerate(jobs):
+            py, text = python_result(job)
+            a = js[i]
+            diff = [k for k in sorted(set(py) | set(a)) if py.get(k) != a.get(k)]
+            if not diff and text is not None and (tmp / f'{i}.js.ifc').read_bytes() != text:
+                diff = ['the bytes of the text']
+            if diff:
+                failures += 1
+                if failures <= 10:
+                    print(f'FAIL {job["name"]}: differs in ' + ', '.join(diff))
+                    for k in diff[:2]:
+                        if k in py or k in a:
+                            print('  python:     ' + json.dumps(py.get(k), ensure_ascii=False)[:600])
+                            print('  javascript: ' + json.dumps(a.get(k), ensure_ascii=False)[:600])
+                    (tmp / f'{i}.py.ifc').write_bytes(text or b'')
+                continue
+            if 'error' in py:
+                seen['error'] += 1
+                continue
+            seen['merged' if py['ok'] else 'partial' if py['text'] else 'conflicts'] += 1
+            for k in ('renumbered', 'resolved', 'setMerges'):
+                seen[k] += 1 if py['stats'][k] else 0
+        print(f'{len(jobs)} merges ({corpus_jobs} from the corpus, {args.count} random with seed {args.seed}): '
+              f'{seen["merged"]} merged, {seen["conflicts"]} failed on conflicts, {seen["partial"]} partial, '
+              f'{seen["error"]} did not read; {seen["renumbered"]} renumbered, {seen["setMerges"]} merged sets, '
+              f'{seen["resolved"]} resolved owner histories')
+        print(f'{failures} differences between JavaScript and Python')
+        if failures and not args.keep:
+            print('run again with --keep to inspect the files')
+        return 0 if failures == 0 else 1
+    finally:
+        if args.keep:
+            print(f'files kept in {tmp}')
+        else:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == '__main__':
+    sys.exit(main())
