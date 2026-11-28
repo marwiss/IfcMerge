@@ -1,0 +1,65 @@
+{
+  "name": "34-duplicate-globalid",
+  "description": "Both sides add the same wall 4, with the same GlobalId, ours at #77-#86 and theirs at #90-#99 in another place. Ours is renumbered, and the result would hold two walls with one GlobalId, which is not valid IFC: a conflict that names both, by the ids in their own files.",
+  "expected": "conflict",
+  "conflicts": [
+    {
+      "kind": "duplicate-globalid",
+      "section": "data",
+      "id": 99,
+      "entity": null,
+      "attribute": 0,
+      "ref": 86,
+      "base": null,
+      "ours": "IFCWALL('1MergeCorpusGuid000020',#5,'Wall 4',$,$,#79,#85,$,.STANDARD.)",
+      "theirs": "IFCWALL('1MergeCorpusGuid000020',#5,'Wall 4',$,$,#92,#98,$,.STANDARD.)",
+      "deletedBy": null
+    }
+  ],
+  "renumbered": [
+    [
+      77,
+      100
+    ],
+    [
+      78,
+      101
+    ],
+    [
+      79,
+      102
+    ],
+    [
+      80,
+      103
+    ],
+    [
+      81,
+      104
+    ],
+    [
+      82,
+      105
+    ],
+    [
+      83,
+      106
+    ],
+    [
+      84,
+      107
+    ],
+    [
+      85,
+      108
+    ],
+    [
+      86,
+      109
+    ]
+  ],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "No reference result yet."
+  }
+}

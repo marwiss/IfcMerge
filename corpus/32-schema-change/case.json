@@ -1,0 +1,24 @@
+{
+  "name": "32-schema-change",
+  "description": "Ours changes FILE_SCHEMA to IFC4X3_ADD2 and renames wall 1. Data of two schemas cannot be merged instance by instance, so a schema change is one conflict on the whole file, and nothing is merged.",
+  "expected": "conflict",
+  "conflicts": [
+    {
+      "kind": "file",
+      "section": "header",
+      "id": null,
+      "entity": null,
+      "attribute": null,
+      "ref": null,
+      "base": null,
+      "ours": "schema",
+      "theirs": null,
+      "deletedBy": null
+    }
+  ],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "No reference result yet."
+  }
+}

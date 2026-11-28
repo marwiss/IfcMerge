@@ -1,0 +1,24 @@
+{
+  "name": "31-rewritten",
+  "description": "Theirs is base written anew with every id moved up by 1000, as after an export, and with wall 1 renamed. Nearly all GlobalIds that it shares with base sit at other ids, so it is no edit in place of base: one conflict on the whole file, and nothing is merged.",
+  "expected": "conflict",
+  "conflicts": [
+    {
+      "kind": "file",
+      "section": "data",
+      "id": null,
+      "entity": null,
+      "attribute": null,
+      "ref": null,
+      "base": null,
+      "ours": null,
+      "theirs": "rewritten",
+      "deletedBy": null
+    }
+  ],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "No reference result yet."
+  }
+}

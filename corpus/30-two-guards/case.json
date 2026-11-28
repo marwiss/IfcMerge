@@ -1,0 +1,11 @@
+{
+  "name": "30-two-guards",
+  "description": "Ours holds a guard #201 for #200 and theirs one #151 for #150, each from deletions of its own; ours renames wall 1 and theirs wall 2. Guards are taken out of the merge, so they neither collide nor make anything renumbered, and only the highest is written, unchanged and at its id.",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "No reference result yet."
+  }
+}

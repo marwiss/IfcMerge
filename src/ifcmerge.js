@@ -119,7 +119,7 @@
     let lo = 0, hi = S.count - 1;
     while (lo <= hi) {
       const mid = (lo + hi) >>> 1, at = perm === null ? mid : perm[mid], v = ids[at];
-      if (v === id) return at;
+      if (v === id) return S.skip !== undefined && S.skip.has(at) ? -1 : at;
       if (v < id) lo = mid + 1; else hi = mid - 1;
     }
     return -1;
@@ -177,6 +177,7 @@
       i++;
     }
     S.srcs = [parts.join('\n')];
+    S.mayGuard = true;
     finishStore(S, () => 0);
     return { header: m.header.slice(), dataParams: m.dataParams || '', eol: m.eol || '\n', maxId: S.maxId, store: S, entities: entityView(S) };
   }
@@ -341,7 +342,8 @@
       if (cap === 0) grow(0);
       const fit = (a) => (a.length > count * 1.1 + 1024 ? a.slice(0, count) : a.subarray(0, count));
       const S = { srcs, src: src === null ? null : fit(src), ids: fit(ids), starts: fit(starts), ends: fit(ends),
-        flags: fit(flags), dirty, table: null, perm: null, count, eol: eol || '\n', maxId };
+        flags: fit(flags), dirty, table: null, perm: null, count, eol: eol || '\n', maxId,
+        mayGuard: srcs.some((t) => t.indexOf("'StepIdGuard'") >= 0) };
       finishStore(S, (i) => {
         const k = S.src === null ? 0 : S.src[i];
         return srcs.length === 0 ? line : lineAt(srcs[k], S.starts[i], srcLines[k]);
@@ -429,12 +431,73 @@
 
   const GLOBAL_ID = /^'[0-9A-Za-z_$]{22}'$/;
 
-  /** Whether two records begin with the same GlobalId: a string of 22 characters of IFC's base-64 alphabet (rules 5.1). */
-  function sameGlobalId(a, b) {
-    const x = splitRecord(a), y = splitRecord(b);
-    if (x === null || y === null || x.attrs.length === 0 || y.attrs.length === 0) return false;
-    return x.attrs[0] === y.attrs[0] && GLOBAL_ID.test(x.attrs[0]);
+  /**
+   * The GlobalId a simple record begins with: a first attribute that is a string of 22 characters of IFC's base-64
+   * alphabet (rules 5.1), or null.
+   */
+  function gidOf(rec) {
+    const p = rec.indexOf('(');
+    if (p <= 0 || rec.charCodeAt(p + 1) !== QUOTE || rec.charCodeAt(p + 24) !== QUOTE) return null;
+    const c = rec.charCodeAt(p + 25);
+    if (c !== COMMA && c !== CLOSE) return null;
+    const g = rec.slice(p + 1, p + 25);
+    return GLOBAL_ID.test(g) ? g : null;
   }
+
+  /**
+   * Whether a record that one side changed reads as another instance on the same id (rules 5.1): base's record
+   * begins with a GlobalId that the side's does not begin with, or base's has none and the class changed.
+   */
+  function reborn(b, r) {
+    const g = gidOf(b);
+    return g !== null ? gidOf(r) !== g : className(r) !== className(b);
+  }
+
+  const GUARD_VALUE = /^' *([0-9]{1,15}) *'$/;
+
+  /**
+   * The guards for STEP ids in a store (rules 4.4): loose IFCDOCUMENTREFERENCE records named 'StepIdGuard' with
+   * digits as their Identification, that no other record refers to; [{i, id, value}] in file order, kept on the store.
+   */
+  function guardsOf(S) {
+    if (S.guards !== undefined) return S.guards;
+    const found = [];
+    if (S.mayGuard) {
+      for (let i = 0; i < S.count; i++) {
+        const rec = recAt(S, i);
+        if (rec.indexOf("'StepIdGuard'") < 0) continue;
+        const s = splitRecord(rec);
+        if (s === null || upper(s.type) !== 'IFCDOCUMENTREFERENCE' || s.attrs.length < 3 || s.attrs[2] !== "'StepIdGuard'") continue;
+        const m = GUARD_VALUE.exec(s.attrs[1]);
+        if (m !== null) found.push({ i, id: S.ids[i], value: Number(m[1]) });
+      }
+    }
+    let out = found;
+    if (found.length > 0) {
+      const ids = new Set(found.map((g) => g.id)), marks = found.map((g) => '#' + g.id), referred = new Set();
+      for (let i = 0; i < S.count; i++) {
+        const rec = recAt(S, i);
+        if (!marks.some((m) => rec.indexOf(m) >= 0)) continue;
+        forEachRef(rec, (ref) => { if (ids.has(ref) && ref !== S.ids[i]) referred.add(ref); });
+      }
+      out = found.filter((g) => !referred.has(g.id));
+    }
+    S.guards = out;
+    return out;
+  }
+
+  /** The store with its guards taken out: they are not found by id and are passed over when the store is walked. */
+  function hideGuards(S, guards) {
+    if (guards.length === 0) return S;
+    const H = Object.assign({}, S, { skip: new Set(guards.map((g) => g.i)) });
+    if (S.table !== null) {
+      H.table = S.table.slice();
+      for (const g of guards) H.table[g.id] = -1;
+    }
+    return H;
+  }
+
+  const hidden = (S, j) => S.skip !== undefined && S.skip.has(j);
 
   /** Calls fn(id, attributeIndex) for every reference outside strings; the index is null for complex instances. */
   function forEachRef(rec, fn) {
@@ -670,7 +733,7 @@
       const table = S.table;
       for (let id = 0; id < table.length; id++) { const i = table[id]; if (i >= 0) emit(i, id); }
     } else {
-      for (let k = 0; k < S.count; k++) { const i = S.perm === null ? k : S.perm[k]; emit(i, S.ids[i]); }
+      for (let k = 0; k < S.count; k++) { const i = S.perm === null ? k : S.perm[k]; if (!hidden(S, i)) emit(i, S.ids[i]); }
     }
     flushSpan();
     for (; a < adds.length; a++) w.entity(adds[a].id, addRecord(adds[a]));
@@ -713,7 +776,34 @@
     const setMerge = opt.setMerge !== false, partial = opt.partial === true, renumberOurs = opt.renumber !== 'theirs';
     const resolveOwnerHistory = opt.resolveOwnerHistory !== false;
     const idFloor = opt.idFloor > 0 ? Math.floor(opt.idFloor) : 0;
-    const SB = B.store, SO = O.store, ST = T.store;
+    const topIn = Math.max(B.store.maxId, O.store.maxId, T.store.maxId);
+    const counted = (S) => ({ entities: S.count, added: 0, changed: 0, deleted: 0 });
+
+    // A merge that stops at whole-file conflicts (rules 9.5): no text, and nothing renumbered or merged.
+    const fileResult = (list, sides) => {
+      list.sort(compareConflicts);
+      const r = { ok: false, text: null, conflicts: list, resolved: [], renumbered: [],
+        stats: { base: { entities: B.store.count }, ours: sides.ours, theirs: sides.theirs, renumbered: 0,
+          renumberedSide: null, merged: { entities: 0 }, maxId: topIn, attributeMerges: 0, setMerges: 0,
+          conflicts: list.length, resolved: 0, ms: { parse: Math.round(t1 - t0), merge: Math.round(now() - t1), serialize: 0 } } };
+      if (opt.chunks) r.chunks = null;
+      return r;
+    };
+    const fileConflict = (section, why, onOurs) => ({ kind: 'file', section, id: null, entity: null, attribute: null,
+      ref: null, base: null, ours: onOurs ? why : null, theirs: onOurs ? null : why, deletedBy: null });
+
+    // A side whose FILE_SCHEMA differs from base's holds data of another schema (rules 8, 9.5).
+    const schemaOf = (m) => m.header.find((h) => upper(typeOf(h) || '') === 'FILE_SCHEMA') || null;
+    const schemas = [];
+    if (schemaOf(O) !== schemaOf(B)) schemas.push(fileConflict('header', 'schema', true));
+    if (schemaOf(T) !== schemaOf(B)) schemas.push(fileConflict('header', 'schema', false));
+    if (schemas.length > 0) return fileResult(schemas, { ours: counted(O.store), theirs: counted(T.store) });
+
+    // Guards for STEP ids are taken out of the merge; the highest one is written back where it is needed (rules 4.4).
+    const gB = guardsOf(B.store), gO = guardsOf(O.store), gT = guardsOf(T.store);
+    const SB = hideGuards(B.store, gB), SO = hideGuards(O.store, gO), ST = hideGuards(T.store, gT);
+    let guardFloor = 0;
+    for (const g of gB.concat(gO, gT)) guardFloor = Math.max(guardFloor, g.id, g.value);
     const SR = renumberOurs ? SO : ST, SK = renumberOurs ? ST : SO;
     const conflicts = [], conflictIds = new Set(), resolved = [], conflictRecords = [];
     const counts = { attributeMerges: 0, setMerges: 0 };
@@ -736,8 +826,11 @@
 
     function mergeAttributes(section, id, b, o, t, oRaw, tRaw) {
       const bs = splitRecord(b), os = splitRecord(o), ts = splitRecord(t);
+      // Both sides changed the record, and one of them alone gave it another GlobalId: another instance (rules 5.2).
+      const otherGid = () => section === 'data' && bs.attrs.length > 0 && GLOBAL_ID.test(bs.attrs[0]) &&
+        (os.attrs[0] !== bs.attrs[0]) !== (ts.attrs[0] !== bs.attrs[0]);
       if (bs === null || os === null || ts === null || bs.type !== os.type || bs.type !== ts.type ||
-        bs.attrs.length !== os.attrs.length || bs.attrs.length !== ts.attrs.length) {
+        bs.attrs.length !== os.attrs.length || bs.attrs.length !== ts.attrs.length || otherGid()) {
         addConflict({ kind: 'entity', section, id, entity: typeOf(b), attribute: null, ref: null, base: b, ours: oRaw,
           theirs: tRaw, deletedBy: null });
         return partial ? b : null;
@@ -777,8 +870,8 @@
 
     // 1. Additions, collisions and renumbering (rules 4).
     const addedO = [], addedT = [];
-    for (let j = 0; j < SO.count; j++) if (indexOf(SB, SO.ids[j]) < 0) addedO.push(j);
-    for (let j = 0; j < ST.count; j++) if (indexOf(SB, ST.ids[j]) < 0) addedT.push(j);
+    for (let j = 0; j < SO.count; j++) if (!hidden(SO, j) && indexOf(SB, SO.ids[j]) < 0) addedO.push(j);
+    for (let j = 0; j < ST.count; j++) if (!hidden(ST, j) && indexOf(SB, ST.ids[j]) < 0) addedT.push(j);
     side.ours.added = addedO.length;
     side.theirs.added = addedT.length;
     // An id both sides added with the same record is one shared addition; a collision is an id both added differently.
@@ -795,7 +888,7 @@
       // With a collision every addition of the renumbered side moves; otherwise all but the shared ones (rules 4.2).
       map = new Map();
       const ids = Float64Array.from(addedR.filter((j) => collision || indexOf(SK, SR.ids[j]) < 0), (j) => SR.ids[j]).sort();
-      let next = Math.max(SB.maxId, SK.maxId, idFloor) + 1;
+      let next = Math.max(SB.maxId, SK.maxId, idFloor, guardFloor) + 1;
       for (const id of ids) map.set(id, next++);
       topId = Math.max(topId, next - 1);
     }
@@ -803,14 +896,27 @@
 
     // 2. Records present in base (rules 5 and 6): one decision per base entity.
     const nB = SB.count, decision = new Uint8Array(nB), strings = new Map(), touched = [];
+    // Which side alone an output record comes from (1 ours, 2 theirs), for duplicated GlobalIds (rules 9.6).
+    const origin = new Map();
+    // GlobalIds that a side no longer has where base has them, and has where base has none or another (rules 9.5).
+    const lost = [new Map(), new Map()], got = [new Map(), new Map()];
+    const track = (n, id, b, r) => {
+      const gb = gidOf(b), gr = r === undefined ? null : gidOf(r);
+      if (gb === gr) return;
+      if (gb !== null) lost[n].set(gb, id);
+      if (gr !== null) got[n].set(gr, id);
+    };
     let deletions = 0, kept = 0;
     for (let i = 0; i < nB; i++) {
+      if (hidden(SB, i)) { decision[i] = EXCLUDED; continue; }
       const id = SB.ids[i], b = recAt(SB, i);
       const oRaw = oRec(id), tRaw = tRec(id);
       const oc = oRaw !== undefined && oRaw !== b, tc = tRaw !== undefined && tRaw !== b;
       if (oRaw === undefined) side.ours.deleted++; else if (oc) side.ours.changed++;
       if (tRaw === undefined) side.theirs.deleted++; else if (tc) side.theirs.changed++;
       if (!oc && !tc && oRaw !== undefined && tRaw !== undefined) { kept++; continue; } // decision BASE
+      if (oRaw === undefined || oc) track(0, id, b, oRaw);
+      if (tRaw === undefined || tc) track(1, id, b, tRaw);
       let o = oRaw, t = tRaw, oNew = false, tNew = false;
       if (map !== null) {
         if (renumberOurs) { if (oc) { o = rewriteRefs(o, map); oNew = rewrote; } }
@@ -829,23 +935,47 @@
       }
       kept++;
       touched.push(i);
-      // A class change made on one side only is taken when the record keeps its GlobalId: the same object with
-      // another class. Otherwise the id may have been given to a new instance after a deletion: a conflict (rules 5.1).
+      // A change made on one side only that gives the record another GlobalId, or another class without a GlobalId,
+      // reads as another instance on the same id, given after a deletion: a conflict (rules 5.1).
       const one = !oc ? tRaw : !tc ? oRaw : null;
-      if (one !== null && className(one) !== className(b) && !sameGlobalId(one, b)) {
+      if (one !== null && reborn(b, one)) {
         addConflict({ kind: 'entity', section: 'data', id, entity: typeOf(b), attribute: null, ref: null, base: b,
           ours: oRaw, theirs: tRaw, deletedBy: null });
         conflictRecords.push({ id, b, o: oRaw, t: tRaw });
         if (partial) decision[i] = BASE; else { decision[i] = EXCLUDED; kept--; touched.pop(); }
         continue;
       }
-      if (!oc) { if (tNew) { strings.set(i, t); decision[i] = STRING; } else decision[i] = THEIRS; continue; }
-      if (!tc || o === t) { if (oNew) { strings.set(i, o); decision[i] = STRING; } else decision[i] = OURS; continue; }
+      if (!oc) {
+        if (tNew) { strings.set(i, t); decision[i] = STRING; } else decision[i] = THEIRS;
+        origin.set(i, 2);
+        continue;
+      }
+      if (!tc || o === t) {
+        if (oNew) { strings.set(i, o); decision[i] = STRING; } else decision[i] = OURS;
+        if (!tc) origin.set(i, 1);
+        continue;
+      }
       const before = conflicts.length;
       const m = mergeAttributes('data', id, b, o, t, oRaw, tRaw);
       if (conflicts.length > before) conflictRecords.push({ id, b, o: oRaw, t: tRaw });
       if (m === null) { decision[i] = EXCLUDED; kept--; touched.pop(); } else { strings.set(i, m); decision[i] = STRING; }
     }
+
+    // A side on which most GlobalIds that it shares with base sit at other ids is no edit in place of base: one
+    // conflict on the whole file, and nothing else is merged (rules 9.5).
+    let rooted = -1;
+    const rewritten = [];
+    for (const n of [0, 1]) {
+      const S = n === 0 ? SO : ST;
+      for (const j of n === 0 ? addedO : addedT) { const g = gidOf(recAt(S, j)); if (g !== null) got[n].set(g, S.ids[j]); }
+      let away = 0;
+      for (const g of got[n].keys()) if (lost[n].has(g)) away++;
+      if (away === 0) continue;
+      if (rooted < 0) { rooted = 0; for (let i = 0; i < nB; i++) if (!hidden(SB, i) && gidOf(recAt(SB, i)) !== null) rooted++; }
+      if (away * 2 > rooted - lost[n].size + away) rewritten.push(fileConflict('data', 'rewritten', n === 0));
+    }
+    if (rewritten.length > 0) return fileResult(rewritten, side);
+
     const baseRecord = (i, id, d) => {
       if (d === STRING) return strings.get(i);
       if (d === OURS) return oRec(id);
@@ -901,6 +1031,34 @@
       }
     }
 
+    // A GlobalId that a record from one side and a record from the other side both have in the result (rules 9.6).
+    // Records that both files have, or that a side's file already held twice, are left alone: they were not made
+    // by the merge.
+    const bySide = [new Map(), new Map()];
+    const note = (n, id, rec) => {
+      const g = gidOf(rec);
+      if (g === null) return;
+      const list = bySide[n].get(g);
+      if (list === undefined) bySide[n].set(g, [[id, rec]]); else list.push([id, rec]);
+    };
+    for (const [i, n] of origin) { const id = SB.ids[i]; note(n - 1, id, n === 1 ? oRec(id) : tRec(id)); }
+    for (const x of adds) {
+      const orig = x.store.ids[x.j];
+      if (x.store === SR && !moved(orig) && indexOf(SK, orig) >= 0) continue; // shared: in both files
+      note(x.store === SO ? 0 : 1, orig, recAt(x.store, x.j));
+    }
+    const twins = [];
+    for (const [g, os] of bySide[0]) {
+      const ts = bySide[1].get(g);
+      if (ts !== undefined) for (const [oid, orec] of os) for (const [tid, trec] of ts) twins.push({ oid, tid, orec, trec });
+    }
+    twins.sort((p, q) => Math.max(p.oid, p.tid) - Math.max(q.oid, q.tid) || Math.min(p.oid, p.tid) - Math.min(q.oid, q.tid) ||
+      p.oid - q.oid);
+    for (const p of twins) {
+      conflicts.push({ kind: 'duplicate-globalid', section: 'data', id: Math.max(p.oid, p.tid), entity: null, attribute: 0,
+        ref: Math.min(p.oid, p.tid), base: null, ours: p.orec, theirs: p.trec, deletedBy: null });
+    }
+
     // 5. Header (rules 8).
     const hb = keyed(B.header), ho = keyed(O.header), ht = keyed(T.header);
     const header = [];
@@ -945,6 +1103,35 @@
       }
       for (const c of conflicts) if (c.kind === 'reference-to-deleted') restore(c.ref);
       while (work.length > 0) forEachRef(work.pop(), restore);
+    }
+
+    // 7. The highest guard is written, unchanged and at its id, when the result's other records stay below what it
+    //    protects (rules 4.4).
+    let best = null;
+    for (const [list, S] of [[gB, B.store], [gO, O.store], [gT, T.store]]) {
+      for (const g of list) {
+        const a = Math.max(g.id, g.value), z = best === null ? -1 : Math.max(best.id, best.value);
+        if (best === null || a > z || (a === z && (g.id > best.id || (g.id === best.id && (g.value > best.value ||
+          (g.value === best.value && compareText(recAt(S, g.i), recAt(best.S, best.i)) > 0)))))) best = { id: g.id, value: g.value, i: g.i, S };
+      }
+    }
+    if (best !== null) {
+      const keptAt = (i) => i >= 0 && decision[i] !== DELETED && decision[i] !== EXCLUDED;
+      let top = adds.length > 0 ? adds[adds.length - 1].id : 0;
+      if (SB.table !== null) {
+        for (let id = SB.table.length - 1; id > top; id--) if (keptAt(SB.table[id])) { top = id; break; }
+      } else {
+        for (let k = SB.count - 1; k >= 0; k--) {
+          const i = SB.perm === null ? k : SB.perm[k];
+          if (SB.ids[i] <= top) break;
+          if (!hidden(SB, i) && keptAt(i)) { top = SB.ids[i]; break; }
+        }
+      }
+      const taken = keptAt(indexOf(SB, best.id)) || adds.some((x) => x.id === best.id);
+      if (top < Math.max(best.value, best.id) && !taken) {
+        adds.push({ id: best.id, store: best.S, j: best.i, rewrite: false });
+        adds.sort((x, y) => x.id - y.id);
+      }
     }
 
     conflicts.sort(compareConflicts);

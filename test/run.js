@@ -61,21 +61,52 @@ function missingBaseRefs(text, base) {
 }
 
 /**
- * The ids, in ascending order, whose class differs between base and x without the same GlobalId (rules 5.1), worked
- * out here apart from the library: the class is the type name in upper case, or for a complex record the names of its
- * parts; the GlobalId is a first attribute of 22 characters of IFC's base-64 alphabet.
+ * What merging x against base with base or x on the other side must give, worked out here apart from the library
+ * (rules 4.4, 5.1, 9.5): a conflict on the whole file when x changed FILE_SCHEMA or moved most of base's GlobalIds;
+ * otherwise a conflict on each record that x changed into another instance (another GlobalId, or another class
+ * without one), when the other side is base; otherwise x, with only the highest guard kept, and only where needed.
  */
-function classChanges(base, x) {
+function alone(base, x) {
+  const gid = (r) => { const m = /^[A-Za-z0-9_]+\(('[0-9A-Za-z_$]{22}')[,)]/.exec(r); return m ? m[1] : null; };
   const cls = (r) => (r[0] === '(' ? (r.match(/(?:^\(|\))([A-Za-z0-9_]+)\(/g) || []).join('') : r.slice(0, r.indexOf('(')))
     .replace(/[a-z]+/g, (s) => s.toUpperCase());
-  const gid = (r) => { const m = /^[A-Za-z0-9_]+\(('[0-9A-Za-z_$]{22}')[,)]/.exec(r); return m ? m[1] : null; };
-  const out = [];
+  const schema = (m) => m.header.find((h) => /^FILE_SCHEMA\(/i.test(h)) || null;
+  if (schema(base) !== schema(x)) return { file: 'schema', section: 'header' };
+  const at = (m) => { const out = new Map(); for (const [id, r] of m.entities) { const g = gid(r); if (g !== null) out.set(g, id); } return out; };
+  const gb = at(base), gx = at(x);
+  let shared = 0, away = 0;
+  for (const [g, id] of gb) if (gx.has(g)) { shared++; if (gx.get(g) !== id) away++; }
+  if (away * 2 > shared && away > 0) return { file: 'rewritten', section: 'data' };
+  const reborn = [];
   for (const [id, b] of base.entities) {
     const r = x.entities.get(id);
-    if (r === undefined || r === b || cls(r) === cls(b)) continue;
-    if (gid(r) === null || gid(r) !== gid(b)) out.push(id);
+    if (r === undefined || r === b) continue;
+    if (gid(b) !== null ? gid(r) !== gid(b) : cls(r) !== cls(b)) reborn.push(id);
   }
-  return out.sort((p, q) => p - q);
+  // Guards: loose IFCDOCUMENTREFERENCE records named 'StepIdGuard' with digits as Identification.
+  const guards = (m) => {
+    const out = [];
+    for (const [id, r] of m.entities) {
+      const g = /^IFCDOCUMENTREFERENCE\([^,']*,' *([0-9]{1,15}) *','StepIdGuard'[,)]/.exec(r.replace(/^[a-z]+/i, (s) => s.toUpperCase()));
+      if (g === null) continue;
+      const used = Array.from(m.entities).some(([k, q]) => k !== id && new RegExp('#' + id + '(?![0-9])').test(q.replace(/'(?:[^']|'')*'/g, "''")));
+      if (!used) out.push({ id, value: Number(g[1]), rec: r });
+    }
+    return out;
+  };
+  const all = guards(base).concat(guards(x));
+  const own = new Set(guards(x).map((g) => g.id));
+  const kept = new Map(Array.from(x.entities).filter(([id]) => !own.has(id)));
+  let best = null;
+  for (const g of all) {
+    const key = [Math.max(g.id, g.value), g.id, g.value];
+    if (best === null || key[0] > best.key[0] || (key[0] === best.key[0] && (key[1] > best.key[1] || (key[1] === best.key[1] && key[2] > best.key[2])))) best = { ...g, key };
+  }
+  if (best !== null) {
+    const top = Math.max(0, ...kept.keys());
+    if (top < best.key[0] && !kept.has(best.id)) kept.set(best.id, best.rec);
+  }
+  return { reborn, entities: kept };
 }
 
 function runCase(dir) {
@@ -96,7 +127,8 @@ function runCase(dir) {
     check('conflicts as in case.json', json(r.conflicts) === json(info.conflicts), json(r.conflicts));
     const p = M.merge(base, ours, theirs, Object.assign({}, info.options, { partial: true }));
     check('partial: same conflicts', json(p.conflicts) === json(r.conflicts));
-    check('partial: text written', typeof p.text === 'string');
+    const whole = r.conflicts.some((k) => k.kind === 'file');
+    check(whole ? 'partial: no text for a conflict on the file' : 'partial: text written', whole ? p.text === null : typeof p.text === 'string');
     if (typeof p.text === 'string') {
       const missing = missingBaseRefs(p.text, M.parse(base));
       check('partial: no reference to a deleted entity', missing.length === 0, missing.join(','));
@@ -113,20 +145,29 @@ function runCase(dir) {
   check('deterministic', again.text === r.text && json(again.conflicts) === json(r.conflicts));
 
   // Properties: merge(base, x, base) = x, merge(base, base, x) = x, merge(base, x, x) = x (canonical, base's line breaks),
-  // except that a class change in x without the same GlobalId is a conflict on the entity (rules 5.1).
+  // except where alone() says otherwise.
   const eol = M.parse(base).eol;
+  const kinds = (r) => json(r.conflicts.map((k) => k.kind + ' ' + k.section + ' #' + k.id + ' ' + k.ours + ' ' + k.theirs));
   for (const [name, x] of [['ours', ours], ['theirs', theirs]]) {
-    const canon = M.serialize(Object.assign({}, M.parse(x), { eol }));
+    const want = alone(M.parse(base), M.parse(x));
     const a = M.merge(base, x, base), b = M.merge(base, base, x), c = M.merge(base, x, x);
-    const changes = classChanges(M.parse(base), M.parse(x));
-    if (changes.length === 0) {
+    if (want.file !== undefined) {
+      const f = (o, t) => json(['file ' + want.section + ' #null ' + o + ' ' + t]);
+      check('merge(base, ' + name + ', base): one conflict on the file', !a.ok && a.text === null && kinds(a) === f(want.file, null), kinds(a));
+      check('merge(base, base, ' + name + '): one conflict on the file', !b.ok && b.text === null && kinds(b) === f(null, want.file), kinds(b));
+      const both = json(['file ' + want.section + ' #null ' + want.file + ' null', 'file ' + want.section + ' #null null ' + want.file]);
+      check('merge(base, ' + name + ', ' + name + '): a conflict on the file for each side', !c.ok && kinds(c) === both, kinds(c));
+      continue;
+    }
+    const canon = M.serialize({ header: M.parse(x).header, entities: want.entities, dataParams: M.parse(base).dataParams, eol });
+    if (want.reborn.length === 0) {
       check('merge(base, ' + name + ', base) = ' + name, a.ok && a.text === canon, firstDiff(a.text, canon));
       check('merge(base, base, ' + name + ') = ' + name, b.ok && b.text === canon, firstDiff(b.text, canon));
     } else {
       const ids = (r) => json(r.conflicts.map((k) => k.kind + ' #' + k.id));
-      const want = json(changes.map((id) => 'entity #' + id));
-      check('merge(base, ' + name + ', base): class changes are conflicts', !a.ok && ids(a) === want, ids(a));
-      check('merge(base, base, ' + name + '): class changes are conflicts', !b.ok && ids(b) === want, ids(b));
+      const reborn = json(want.reborn.map((id) => 'entity #' + id));
+      check('merge(base, ' + name + ', base): another instance on the same id is a conflict', !a.ok && ids(a) === reborn, ids(a));
+      check('merge(base, base, ' + name + '): another instance on the same id is a conflict', !b.ok && ids(b) === reborn, ids(b));
     }
     check('merge(base, ' + name + ', ' + name + ') = ' + name, c.ok && c.text === canon, firstDiff(c.text, canon));
   }
@@ -152,7 +193,7 @@ function runCase(dir) {
   check('merge of chunk-read models', cm.text === r.text && json(cm.conflicts) === json(r.conflicts), firstDiff(cm.text, r.text));
   const ch = M.merge(base, ours, theirs, Object.assign({}, info.options, { chunks: true, partial: true }));
   const pt = M.merge(base, ours, theirs, Object.assign({}, info.options, { partial: true }));
-  check('chunks join to the text', ch.text === null && ch.chunks.join('') === pt.text);
+  check('chunks join to the text', ch.text === null && (pt.text === null ? ch.chunks === null : ch.chunks.join('') === pt.text));
 
   // Resolved owner history turns into the same attribute conflicts with resolveOwnerHistory: false.
   if (r.resolved.length > 0) {

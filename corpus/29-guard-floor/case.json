@@ -1,0 +1,24 @@
+{
+  "name": "29-guard-floor",
+  "description": "Ours once had ids up to #200 and deleted them, so its file holds a guard #201 for #200; it then adds a property set for wall 1 (#202-#204). Theirs adds one for wall 2 (#77-#79). Both added, so ours is renumbered, and its new ids start above the guard, not above #79: an id that ours' history used is not given out again. The guard is not written, since the result's records go higher than it protects.",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [
+    [
+      202,
+      202
+    ],
+    [
+      203,
+      203
+    ],
+    [
+      204,
+      204
+    ]
+  ],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "No reference result yet."
+  }
+}

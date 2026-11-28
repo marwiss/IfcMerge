@@ -117,8 +117,9 @@ also the side whose value wins where 5.5 resolves a conflict.
 - **No collision, and both sides have own additions**: every own addition of the renumbered side gets a new id. A
   shared id (same record on both sides) keeps its id and is written once.
 - **Otherwise** (only one side has own additions): nothing is renumbered; shared ids are written once.
-- New ids: let `M` be the largest id in base and in the side that keeps its ids, or the id floor if that is larger.
-  The renumbered ids, sorted in ascending numeric order, get `M+1`, `M+2`, ... in that order.
+- New ids: let `M` be the largest of: the largest id in base, the largest id in the side that keeps its ids, the id
+  floor, and for every guard (4.4) in the three files its id and its value. The renumbered ids, sorted in ascending
+  numeric order, get `M+1`, `M+2`, ... in that order.
 - The **id floor** is the option `idFloor` (default 0): the largest id that any earlier version of the file has had,
   for a caller that keeps track of it. An application that edits in place never gives a new instance the id of a
   deleted one (3), and with the floor the merge does not either: without it, a new id can be one that a version before
@@ -138,6 +139,24 @@ All further comparison (5) uses the rewritten records; conflict reports (9) show
 
 Instances that are unchanged on the renumbered side cannot refer to its added instances, so they are not rewritten.
 
+### 4.4 Guards for STEP ids
+
+A writer that numbers new instances from the largest id in the file gives out ids again that an earlier version had,
+once the instances with the largest ids are deleted. Some applications therefore keep a **guard** in the file: a loose
+`IFCDOCUMENTREFERENCE($,'H','StepIdGuard',$,$)` (in IFC2X3 without the last two attributes) at id `H+1`, where `H` is
+the largest id the file has had, so that such a writer starts above it.
+
+- A record is a guard when its class (5.1) is `IFCDOCUMENTREFERENCE`, attribute 2 is exactly `'StepIdGuard'`,
+  attribute 1 is a string of 1 to 15 digits with any spaces around them (its **value**), and no other record in the
+  same file refers to it. Attribute 0 is not looked at. A guard that some record refers to is an ordinary record.
+- Guards are taken out of the merge: in every file they count as absent, so they are never added, changed, deleted,
+  renumbered or in conflict, and they never collide with another addition. Their ids and values raise `M` (4.2).
+- After the merge, of all guards in base, ours and theirs, the highest is chosen: the largest of its id and its
+  value, then the larger id, then the larger value, then the greater record in text order. It is written, unchanged
+  and at its id, when every other record of the result has a smaller id than the largest of its id and its value, and
+  no record of the result has its id. Otherwise no guard is written: the result's own records then protect the ids.
+  A guard is so never changed in place or moved, and of two guards only the higher is kept (corpus cases 29, 30).
+
 ## 5. Changed entities
 
 ### 5.1 Decision per record
@@ -152,13 +171,17 @@ record taken after 4.3:
 | `o ≠ b`, `t = o` | `o` (identical change, not a conflict) |
 | `o ≠ b`, `t ≠ b`, `t ≠ o` | attribute merge (5.2) |
 
-**Class changes on one side.** When only one side changed the record (the first two rows) and gave it another class,
-the change is taken only when the record begins with the same GlobalId in base and on that side: a first attribute
-that is a string of 22 characters of IFC's base-64 alphabet (`0`-`9`, `A`-`Z`, `a`-`z`, `_`, `$`). It is then the same
-object with another class (corpus case 21). Otherwise the result is a conflict of kind `entity` on the whole record
-(attribute `null`): the id may have been given to a new instance after the one that had it was deleted, and taking it
-would join the other side's references to an instance they were not meant for (case 24). A record without a GlobalId
-cannot show that it is the same object, so its class change on one side is always a conflict (case 25).
+**Another instance on the same id.** A record **begins with a GlobalId** when its first attribute is a string of 22
+characters of IFC's base-64 alphabet (`0`-`9`, `A`-`Z`, `a`-`z`, `_`, `$`). When only one side changed the record (the
+first two rows), its change is a conflict of kind `entity` on the whole record (attribute `null`) when:
+
+- base's record begins with a GlobalId and the side's record does not begin with the same one (corpus cases 24, 33),
+  whatever its class; or
+- base's record begins with no GlobalId and the side gave it another class (case 25).
+
+Such a change reads as another instance on the same id: the id may have been given to a new instance after the one
+that had it was deleted, and taking it would join the other side's references to an instance they were not meant for.
+A class change that keeps the GlobalId is the same object with another class and is taken (case 21).
 
 The class of a record is its type name in upper case, or for a complex record the type names of its parts in upper
 case, in order. Upper case, here and in 5.4, changes only the ASCII letters `a`-`z`.
@@ -166,8 +189,9 @@ case, in order. Upper case, here and in 5.4, changes only the ASCII letters `a`-
 ### 5.2 Attribute merge
 
 The attribute merge applies only when `b`, `o` and `t` are all simple records with the same type name and the same
-number of attributes. Otherwise the result is a conflict of kind `entity` on the whole record (attribute `null`), for
-example one side changes the type and the other the name.
+number of attributes, and, when base's record begins with a GlobalId (5.1), not only one side changed attribute 0.
+Otherwise the result is a conflict of kind `entity` on the whole record (attribute `null`), for example when one side
+changes the type and the other the name, or one side the GlobalId and the other the name.
 
 For each attribute index `i`, with values `bi`, `oi` and `ti`:
 
@@ -272,8 +296,10 @@ attributes, with one exception: when both sides changed attribute 1 of `FILE_NAM
 the result is the greater of the two canonical texts in text order (1); for ISO 8601 time stamps in the same form
 that is the later one. Header records added on both sides with different records are a conflict of kind
 `entity` with base `null`. The output keeps the base order, followed by added records in the text order of their
-keys. A schema change on one side is merged as an ordinary header change; this tool does not check the data against
-it. (ifcmerge keeps base's header instead; see 12, decision 3.)
+keys. (ifcmerge keeps base's header instead; see 12, decision 3.)
+
+A side whose `FILE_SCHEMA` record differs from base's holds data of another schema, which cannot be merged instance
+by instance: that is a conflict on the whole file (9.5, corpus case 32).
 
 ## 9. Conflicts
 
@@ -283,12 +309,12 @@ Each conflict is an object with exactly these fields:
 
 | field | value |
 | --- | --- |
-| `kind` | `attribute`, `entity`, `delete-modify` or `reference-to-deleted` |
+| `kind` | `attribute`, `entity`, `delete-modify`, `reference-to-deleted`, `duplicate-globalid` or `file` |
 | `section` | `header` or `data` |
-| `id` | the entity id (a number) for data, the header key (a string) for the header |
-| `entity` | the type name of the record in base (in the file of the referencing instance for `reference-to-deleted`), `null` for a complex record |
+| `id` | the entity id (a number) for data, the header key (a string) for the header; `null` for `file` |
+| `entity` | the type name of the record in base (in the file of the referencing instance for `reference-to-deleted`), `null` for a complex record, `duplicate-globalid` and `file` |
 | `attribute` | the attribute index, or `null` for a whole record |
-| `ref` | the referenced deleted id for `reference-to-deleted`, else `null` |
+| `ref` | the referenced deleted id for `reference-to-deleted`, the smaller of the two ids for `duplicate-globalid`, else `null` |
 | `base`, `ours`, `theirs` | the canonical text of the attribute (or whole record) in each file, `null` where absent |
 | `deletedBy` | `ours`, `theirs` or `both`: who deleted, for `delete-modify` and `reference-to-deleted`; else `null` |
 
@@ -297,9 +323,11 @@ What each side did follows from the kind:
 | kind | ours and theirs |
 | --- | --- |
 | `attribute` | Both changed the attribute, to different values. |
-| `entity` | Both changed the record, in ways that cannot be merged attribute by attribute: another type, another number of attributes, or a complex record. In the header with `base` `null`: both added a record under the same key, with different contents. |
+| `entity` | Both changed the record, in ways that cannot be merged attribute by attribute: another type, another number of attributes, a complex record, or another GlobalId on one side. Or one side alone made it another instance on the same id (5.1); the other side's value is base's record. In the header with `base` `null`: both added a record under the same key, with different contents. |
 | `delete-modify` | The side in `deletedBy` deleted the instance, and its value is `null`; the other side changed it. |
 | `reference-to-deleted` | The side in `deletedBy` deleted instance `ref`, or both did. The sides whose value is not `null` have the instance that refers to it: added by them where `base` is `null`, otherwise kept or changed. |
+| `duplicate-globalid` | Each side added or changed a record, and the two would have the same GlobalId in the result (9.6). |
+| `file` | The side whose value is not `null` is no edit in place of base: its value is `schema` or `rewritten` (9.5). |
 
 Values are shown as written in each file, before renumbering, so that they can be found there and so that swapping
 ours and theirs swaps the report. When the renumbered side refers to its own additions, both sides can therefore show
@@ -324,6 +352,29 @@ for inspection, not for committing.
 Conflicts that 5.5 resolves are not failures. They are listed in `resolved`, in the order of 9.2, with the fields of
 9.1 (`kind` is `owner-history`) and one more, `chosen`: `"ours"` or `"theirs"`.
 
+### 9.5 Conflicts on the whole file
+
+Matching by id (3) needs both sides to be edits in place of base. A side is not when:
+
+- its `FILE_SCHEMA` record differs from base's (8): its value is `schema`, section `header`; or
+- more than half of the GlobalIds (5.1) that it shares with base begin records at other ids than in base, as after an
+  export that numbered everything anew: its value is `rewritten`, section `data` (corpus case 31). Guards (4.4) are not
+  counted.
+
+Each such side gives one conflict of kind `file`, with `id`, `entity`, `attribute`, `ref`, `base` and `deletedBy`
+`null`, the side's value as above and the other side's `null`. The merge then stops: the conflict list holds only these
+conflicts (the schema is looked at first), nothing is renumbered, resolved or written, also with `partial`, and the
+statistics count nothing as merged.
+
+### 9.6 Duplicated GlobalIds
+
+A result in which two records begin with the same GlobalId is no valid IFC. When a record that ours alone added or
+changed and a record that theirs alone added or changed would both be in the result with the same GlobalId, that is a
+conflict of kind `duplicate-globalid` (corpus case 34): `id` and `ref` are the larger and the smaller of the two ids as
+written in their own files, `attribute` is 0, `entity` and `base` are `null`, and `ours` and `theirs` are the two
+records. Records that both files hold, records merged from both sides, and two records from the same side are left
+alone: such a duplicate was already in an input, not made by the merge.
+
 ## 10. Output
 
 - `ISO-10303-21;`, `HEADER;`, the merged header records, `ENDSEC;`, `DATA` with base's parameters and `;`, one line
@@ -338,17 +389,17 @@ Conflicts that 5.5 resolves are not failures. They are listed in `resolved`, in 
 ## 11. Out of scope, and why
 
 - **IFC semantics** (no IfcOpenShell or schema at run time): the merge works on the text of the instances. The only
-  IFC knowledge is the list of set attributes in 5.4, the owner history in 5.5 and the header time stamp in 8. This
-  keeps the tool small, fast,
-  schema-version independent and easy to implement the same way in other languages.
-- **GlobalId uniqueness**: two sides may create objects with the same GlobalId only by copying; detecting that needs
-  IFC semantics and belongs to a validator.
+  IFC knowledge is the list of set attributes in 5.4, the owner history in 5.5, the header time stamp and schema in 8,
+  the GlobalId as a first attribute of 22 characters (5.1, 9.5, 9.6) and the guards in 4.4. This keeps the tool small,
+  fast, schema-version independent and easy to implement the same way in other languages.
+- **GlobalIds beyond 9.6**: duplicates already in an input are not reported; checking them belongs to a validator.
 - **Schema validation** (attribute types, counts, WHERE rules, inverse cardinalities): the inputs come from an
   application that wrote valid files; a merged file can still break a rule that spans entities (for example two
   containment relationships for one element). Checking that is the job of a validator after the merge.
 - **Automatic conflict resolution** beyond owner history (5.5): every other conflict fails the merge, object
   placements included.
-- **Several DATA sections, edition 3 sections, renumbered or re-exported files** (see 2.1 and 3).
+- **Several DATA sections and edition 3 sections** (see 2.1). Renumbered or re-exported files are recognised and
+  refused (9.5), not merged.
 
 ## 12. Decisions from ifcmerge's reference results
 

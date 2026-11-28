@@ -563,6 +563,94 @@ add({
   }
 });
 
+/** A property set (property, set, relationship) for an element, at the ids p .. p+2. */
+function pset(e, p, g, element, name) {
+  e.set(p, `IFCPROPERTYSINGLEVALUE('${name}',$,IFCLABEL('x'),$)`);
+  e.set(p + 1, `IFCPROPERTYSET('${guid(g)}',#5,'Pset_${name}',$,(#${p}))`);
+  e.set(p + 2, `IFCRELDEFINESBYPROPERTIES('${guid(g + 1)}',#5,$,$,(#${element}),#${p + 1})`);
+}
+const guard = (id, value) => `IFCDOCUMENTREFERENCE($,'${value}','StepIdGuard',$,$)`;
+
+add({
+  name: '29-guard-floor',
+  description: 'Ours once had ids up to #200 and deleted them, so its file holds a guard #201 for #200; it then adds a property set for wall 1 (#202-#204). Theirs adds one for wall 2 (#77-#79). Both added, so ours is renumbered, and its new ids start above the guard, not above #79: an id that ours\' history used is not given out again. The guard is not written, since the result\'s records go higher than it protects.',
+  renumbered: pairs(202, 204, 202),
+  build(base) {
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    ours.e.set(201, guard(201, 200));
+    pset(ours.e, 202, 40, 39, 'Ours');
+    pset(theirs.e, 77, 42, 49, 'Theirs');
+    pset(exp.e, 77, 42, 49, 'Theirs');
+    pset(exp.e, 202, 40, 39, 'Ours');
+    return { ours, theirs, expected: exp };
+  }
+});
+
+add({
+  name: '30-two-guards',
+  description: 'Ours holds a guard #201 for #200 and theirs one #151 for #150, each from deletions of its own; ours renames wall 1 and theirs wall 2. Guards are taken out of the merge, so they neither collide nor make anything renumbered, and only the highest is written, unchanged and at its id.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    ours.e.set(201, guard(201, 200));
+    theirs.e.set(151, guard(151, 150));
+    setAttr(ours, 39, 2, "'Wall 1b'");
+    setAttr(theirs, 49, 2, "'Wall 2b'");
+    setAttr(exp, 39, 2, "'Wall 1b'");
+    setAttr(exp, 49, 2, "'Wall 2b'");
+    exp.e.set(201, guard(201, 200));
+    return { ours, theirs, expected: exp };
+  }
+});
+
+add({
+  name: '31-rewritten',
+  description: 'Theirs is base written anew with every id moved up by 1000, as after an export, and with wall 1 renamed. Nearly all GlobalIds that it shares with base sit at other ids, so it is no edit in place of base: one conflict on the whole file, and nothing is merged.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base);
+    setAttr(ours, 49, 2, "'Wall 2b'");
+    setAttr(theirs, 39, 2, "'Wall 1b'");
+    theirs.e = new Map(Array.from(theirs.e, ([id, rec]) => [id + 1000, rec.replace(/#(\d+)/g, (m, n) => '#' + (Number(n) + 1000))]));
+    return { ours, theirs, conflicts: [conflict('file', null, null, null, null, null, 'rewritten', null, null, 'data')] };
+  }
+});
+
+add({
+  name: '32-schema-change',
+  description: 'Ours changes FILE_SCHEMA to IFC4X3_ADD2 and renames wall 1. Data of two schemas cannot be merged instance by instance, so a schema change is one conflict on the whole file, and nothing is merged.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base);
+    ours.header[2] = "FILE_SCHEMA(('IFC4X3_ADD2'))";
+    setAttr(ours, 39, 2, "'Wall 1b'");
+    setAttr(theirs, 49, 2, "'Wall 2b'");
+    return { ours, theirs, conflicts: [conflict('file', null, null, null, null, 'schema', null, null, null, 'header')] };
+  }
+});
+
+add({
+  name: '33-globalid-change',
+  description: 'Ours gives wall 2 (#49) another GlobalId and keeps its class; theirs renames wall 1. A record that keeps its id but changes its GlobalId on one side reads as another instance on the same id, given after a deletion: a conflict on the entity.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base);
+    setAttr(ours, 49, 0, `'${guid(44)}'`);
+    setAttr(theirs, 39, 2, "'Wall 1b'");
+    return { ours, theirs, conflicts: [conflict('entity', 49, 'IFCWALL', null, base.e.get(49), ours.e.get(49), theirs.e.get(49))] };
+  }
+});
+
+add({
+  name: '34-duplicate-globalid',
+  description: 'Both sides add the same wall 4, with the same GlobalId, ours at #77-#86 and theirs at #90-#99 in another place. Ours is renumbered, and the result would hold two walls with one GlobalId, which is not valid IFC: a conflict that names both, by the ids in their own files.',
+  renumbered: pairs(77, 86, 100),
+  build(base) {
+    const ours = clone(base), theirs = clone(base);
+    wall(ours.e, 77, 20, 'Wall 4', 0, 9000);
+    setAttr(ours, 60, 4, '(#39,#49,#59,#86)');
+    wall(theirs.e, 90, 20, 'Wall 4', 4000, 0);
+    setAttr(theirs, 60, 4, '(#39,#49,#59,#99)');
+    return { ours, theirs, conflicts: [conflict('duplicate-globalid', 99, null, 0, null, ours.e.get(86), theirs.e.get(99), 86)] };
+  }
+});
+
 // What ifcmerge does with each case, as its reference results show (corpus/README.md), and why we differ where we do.
 const IFCMERGE = {
   '09-renumber-references': 'ifcmerge also rewrites #77 inside a string (\'Next to #77\' becomes \'Next to #86\'). Strings are data and are never rewritten (rules 4.3).',
@@ -577,7 +665,13 @@ const IFCMERGE = {
 // Cases without a reference result from ifcmerge, and why.
 const NO_REFERENCE = {
   '22-id-floor': 'ifcmerge has no id floor, so it cannot be run on this case as it is meant.',
-  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.'
+  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.',
+  '29-guard-floor': 'No reference result yet.',
+  '30-two-guards': 'No reference result yet.',
+  '31-rewritten': 'No reference result yet.',
+  '32-schema-change': 'No reference result yet.',
+  '33-globalid-change': 'No reference result yet.',
+  '34-duplicate-globalid': 'No reference result yet.'
 };
 
 fs.mkdirSync(OUT, { recursive: true });

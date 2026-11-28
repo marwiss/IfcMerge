@@ -96,9 +96,13 @@ _GID = re.compile(r"^[A-Za-z0-9_]+\(('[0-9A-Za-z_$]{22}')[,)]")
 _LOWER = re.compile(r'[a-z]+')
 
 
-def class_changes(base, x):
-    """The ids, in ascending order, whose class differs between base and x without the same GlobalId (rules 5.1),
-    worked out here apart from the library, as in test/run.js."""
+_STR = re.compile(r"'(?:[^']|'')*'")
+_GUARD = re.compile(r"^IFCDOCUMENTREFERENCE\([^,']*,' *([0-9]{1,15}) *','StepIdGuard'[,)]")
+
+
+def alone(base, x):
+    """What merging x against base with base or x on the other side must give, worked out here apart from the
+    library, as in test/run.js (rules 4.4, 5.1, 9.5)."""
     def cls(r):
         name = ''.join(m.group(0) for m in _PART.finditer(r)) if r.startswith('(') else r[:r.index('(')]
         return _LOWER.sub(lambda m: m.group(0).upper(), name)
@@ -107,14 +111,49 @@ def class_changes(base, x):
         m = _GID.match(r)
         return m.group(1) if m else None
 
-    out = []
+    def schema(m):
+        return next((h for h in m.header if h[:12].upper() == b'FILE_SCHEMA('), None)
+
+    if schema(base) != schema(x):
+        return {'file': 'schema', 'section': 'header'}
+
+    def at(m):
+        return {g: id_ for id_, r in m.entities.items() if (g := gid(r)) is not None}
+
+    gb, gx = at(base), at(x)
+    shared = sum(1 for g in gb if g in gx)
+    away = sum(1 for g, id_ in gb.items() if g in gx and gx[g] != id_)
+    if away > 0 and away * 2 > shared:
+        return {'file': 'rewritten', 'section': 'data'}
+    reborn = []
     for id_, b in base.entities.items():
         r = x.entities.get(id_)
-        if r is None or r == b or cls(r) == cls(b):
+        if r is None or r == b:
             continue
-        if gid(r) is None or gid(r) != gid(b):
-            out.append(id_)
-    return sorted(out)
+        if (gid(r) != gid(b)) if gid(b) is not None else (cls(r) != cls(b)):
+            reborn.append(id_)
+
+    def guards(m):
+        out = []
+        for id_, r in m.entities.items():
+            g = _GUARD.match(_LOWER.sub(lambda q: q.group(0).upper(), r[:r.find('(')]) + r[r.find('('):])
+            if g is None:
+                continue
+            mark = re.compile('#%d(?![0-9])' % id_)
+            if not any(k != id_ and mark.search(_STR.sub("''", q)) for k, q in m.entities.items()):
+                out.append((id_, int(g.group(1)), r))
+        return out
+
+    own = {g[0] for g in guards(x)}
+    kept = {id_: r for id_, r in x.entities.items() if id_ not in own}
+    best = None
+    for gid_, value, rec in guards(base) + guards(x):
+        key = (max(gid_, value), gid_, value)
+        if best is None or key > best[0]:
+            best = (key, gid_, rec)
+    if best is not None and max(kept, default=0) < best[0][0] and best[1] not in kept:
+        kept[best[1]] = best[2]
+    return {'reborn': reborn, 'entities': kept}
 
 
 def chunked_model(x, size):
@@ -143,7 +182,9 @@ def run_case(folder: Path):
         check('conflicts as in case.json', dumps(r['conflicts']) == dumps(info['conflicts']), dumps(r['conflicts']))
         p = M.merge(base, ours, theirs, **{**opts, 'partial': True})
         check('partial: same conflicts', dumps(p['conflicts']) == dumps(r['conflicts']))
-        check('partial: text written', isinstance(p['text'], bytes))
+        whole = any(k['kind'] == 'file' for k in r['conflicts'])
+        check('partial: no text for a conflict on the file' if whole else 'partial: text written',
+              p['text'] is None if whole else isinstance(p['text'], bytes))
         if isinstance(p['text'], bytes):
             missing = missing_base_refs(p['text'], M.parse(base))
             check('partial: no reference to a deleted entity', not missing, missing)
@@ -159,20 +200,36 @@ def run_case(folder: Path):
     check('deterministic', again['text'] == r['text'] and dumps(again['conflicts']) == dumps(r['conflicts']))
 
     # Properties: merge(base, x, base) = x, merge(base, base, x) = x, merge(base, x, x) = x (canonical, base's line
-    # breaks), except that a class change in x without the same GlobalId is a conflict on the entity (rules 5.1).
+    # breaks), except where alone() says otherwise.
     eol = M.parse(base).eol
+    kinds = lambda r: [f"{k['kind']} {k['section']} #{k['id']} {k['ours']} {k['theirs']}" for k in r['conflicts']]
     for name, x in (('ours', ours), ('theirs', theirs)):
-        canon = M.serialize(M.parse(x), eol)
+        want = alone(M.parse(base), M.parse(x))
         a, b, c = M.merge(base, x, base), M.merge(base, base, x), M.merge(base, x, x)
-        changes = class_changes(M.parse(base), M.parse(x))
-        if not changes:
+        if 'file' in want:
+            f = lambda o, t: [f"file {want['section']} #None {o} {t}"]
+            check(f'merge(base, {name}, base): one conflict on the file',
+                  not a['ok'] and a['text'] is None and kinds(a) == f(want['file'], None), kinds(a))
+            check(f'merge(base, base, {name}): one conflict on the file',
+                  not b['ok'] and b['text'] is None and kinds(b) == f(None, want['file']), kinds(b))
+            both = f(want['file'], None) + f(None, want['file'])
+            check(f'merge(base, {name}, {name}): a conflict on the file for each side', not c['ok'] and kinds(c) == both,
+                  kinds(c))
+            continue
+        model = M.parse(x)
+        canon = M.serialize({'header': model.header, 'entities': want['entities'], 'data_params': M.parse(base).data_params,
+                             'eol': eol})
+        canon = canon.encode('utf-8') if isinstance(canon, str) else canon
+        if not want['reborn']:
             check(f'merge(base, {name}, base) = {name}', a['ok'] and a['text'] == canon, first_diff(a['text'], canon))
             check(f'merge(base, base, {name}) = {name}', b['ok'] and b['text'] == canon, first_diff(b['text'], canon))
         else:
             ids = lambda r: [f"{k['kind']} #{k['id']}" for k in r['conflicts']]
-            want = [f'entity #{i}' for i in changes]
-            check(f'merge(base, {name}, base): class changes are conflicts', not a['ok'] and ids(a) == want, ids(a))
-            check(f'merge(base, base, {name}): class changes are conflicts', not b['ok'] and ids(b) == want, ids(b))
+            reborn = [f'entity #{i}' for i in want['reborn']]
+            check(f'merge(base, {name}, base): another instance on the same id is a conflict',
+                  not a['ok'] and ids(a) == reborn, ids(a))
+            check(f'merge(base, base, {name}): another instance on the same id is a conflict',
+                  not b['ok'] and ids(b) == reborn, ids(b))
         check(f'merge(base, {name}, {name}) = {name}', c['ok'] and c['text'] == canon, first_diff(c['text'], canon))
 
     # Swapping ours and theirs gives the same set of conflicts; with renumber swapped too, the same text.
@@ -213,8 +270,9 @@ def run_case(folder: Path):
     # Bytes in give bytes out; text in gives the same file as text.
     as_text = M.merge(base.decode('utf-8'), ours.decode('utf-8'), theirs.decode('utf-8'), **{**opts, 'partial': True})
     as_bytes = M.merge(base, ours, theirs, **{**opts, 'partial': True})
-    check('text in gives the same file as text', isinstance(as_text['text'], str)
-          and as_text['text'].encode('utf-8') == as_bytes['text'] and dumps(as_text['conflicts']) == dumps(r['conflicts']))
+    same_text = (as_text['text'] is None if as_bytes['text'] is None
+                 else isinstance(as_text['text'], str) and as_text['text'].encode('utf-8') == as_bytes['text'])
+    check('text in gives the same file as text', same_text and dumps(as_text['conflicts']) == dumps(r['conflicts']))
 
     # The command line: exit code 0 or 1, the merged file written only when the merge succeeds, the report as JSON.
     with tempfile.TemporaryDirectory() as tmp:

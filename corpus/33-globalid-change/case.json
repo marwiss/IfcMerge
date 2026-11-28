@@ -1,0 +1,24 @@
+{
+  "name": "33-globalid-change",
+  "description": "Ours gives wall 2 (#49) another GlobalId and keeps its class; theirs renames wall 1. A record that keeps its id but changes its GlobalId on one side reads as another instance on the same id, given after a deletion: a conflict on the entity.",
+  "expected": "conflict",
+  "conflicts": [
+    {
+      "kind": "entity",
+      "section": "data",
+      "id": 49,
+      "entity": "IFCWALL",
+      "attribute": null,
+      "ref": null,
+      "base": "IFCWALL('1MergeCorpusGuid000009',#5,'Wall 2',$,$,#42,#48,$,.STANDARD.)",
+      "ours": "IFCWALL('1MergeCorpusGuid000044',#5,'Wall 2',$,$,#42,#48,$,.STANDARD.)",
+      "theirs": "IFCWALL('1MergeCorpusGuid000009',#5,'Wall 2',$,$,#42,#48,$,.STANDARD.)",
+      "deletedBy": null
+    }
+  ],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "No reference result yet."
+  }
+}

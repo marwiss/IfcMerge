@@ -17,6 +17,7 @@ The method follows the ifcmerge whitepaper (see README.md); no code was taken fr
 """
 from __future__ import annotations
 
+import copy
 import re
 import time
 from array import array
@@ -117,9 +118,13 @@ class Model:
     index: the internal store (one canonical statement per entity in file order, then a None sentinel).
     """
 
-    __slots__ = ('header', 'data_params', 'eol', 'max_id', 'stmts', 'ids', 'table', 'index', 'sorted', 'is_text')
+    __slots__ = ('header', 'data_params', 'eol', 'max_id', 'stmts', 'ids', 'table', 'index', 'sorted', 'is_text',
+                 'may_guard', 'guards', 'skip')
 
-    def __init__(self, header, data_params, eol, stmts, ids, is_text):
+    def __init__(self, header, data_params, eol, stmts, ids, is_text, may_guard=True):
+        self.may_guard = may_guard  # whether the text may hold guards for STEP ids (rules 4.4)
+        self.guards = None
+        self.skip = None  # store indexes passed over: the guards, in a copy made by _hide_guards
         self.header = header
         self.data_params = data_params
         self.eol = eol
@@ -363,7 +368,7 @@ def _parse(data: bytes, is_text: bool) -> Model:
         raise ParseError('Missing END-ISO-10303-21;', data.count(b'\n') + 1)
     if data_params is None:
         raise ParseError('Missing DATA section', data.count(b'\n') + 1)
-    model = Model(header, data_params, eol, stmts, ids, is_text)
+    model = Model(header, data_params, eol, stmts, ids, is_text, data.find(b"'StepIdGuard'") >= 0)
 
     def line_of(index):
         # The line of entity `index`, found by reading the DATA section again; only needed to report a duplicate id.
@@ -488,13 +493,75 @@ def class_name(rec: bytes):
 _GLOBAL_ID = re.compile(rb"'[0-9A-Za-z_$]{22}'")
 
 
-def same_global_id(a: bytes, b: bytes) -> bool:
-    """Whether two records begin with the same GlobalId: a string of 22 characters of IFC's base-64 alphabet
-    (rules 5.1)."""
-    x, y = split_record(a), split_record(b)
-    if x is None or y is None or not x[1] or not y[1]:
-        return False
-    return x[1][0] == y[1][0] and _GLOBAL_ID.fullmatch(x[1][0]) is not None
+def gid_of(rec: bytes):
+    """The GlobalId a simple record begins with: a first attribute that is a string of 22 characters of IFC's base-64
+    alphabet (rules 5.1), or None."""
+    p = rec.find(b'(')
+    if p <= 0 or rec[p + 1:p + 2] != b"'" or rec[p + 24:p + 25] != b"'" or rec[p + 25:p + 26] not in (b',', b')'):
+        return None
+    g = rec[p + 1:p + 25]
+    return g if _GLOBAL_ID.fullmatch(g) else None
+
+
+def reborn(b: bytes, r: bytes) -> bool:
+    """Whether a record that one side changed reads as another instance on the same id (rules 5.1): base's record
+    begins with a GlobalId that the side's does not begin with, or base's has none and the class changed."""
+    g = gid_of(b)
+    return gid_of(r) != g if g is not None else class_name(r) != class_name(b)
+
+
+_GUARD_VALUE = re.compile(rb"' *([0-9]{1,15}) *'")
+
+
+def guards_of(S: Model) -> list:
+    """The guards for STEP ids in a model (rules 4.4): loose IFCDOCUMENTREFERENCE records named 'StepIdGuard' with
+    digits as their Identification, that no other record refers to; [(index, id, value)] in file order, kept on the
+    model."""
+    if S.guards is not None:
+        return S.guards
+    found = []
+    if S.may_guard:
+        for i in range(S.count):
+            rec = rec_at(S, i)
+            if b"'StepIdGuard'" not in rec:
+                continue
+            s = split_record(rec)
+            if s is None or s[0].upper() != b'IFCDOCUMENTREFERENCE' or len(s[1]) < 3 or s[1][2] != b"'StepIdGuard'":
+                continue
+            m = _GUARD_VALUE.fullmatch(s[1][1])
+            if m is not None:
+                found.append((i, S.ids[i], int(m.group(1))))
+    out = found
+    if found:
+        ids = {g[1] for g in found}
+        marks = [b'#%d' % g[1] for g in found]
+        referred = set()
+        for i in range(S.count):
+            rec = rec_at(S, i)
+            if any(m in rec for m in marks):
+                own = S.ids[i]
+                for_each_ref(rec, lambda ref, attr, own=own: referred.add(ref) if ref in ids and ref != own else None)
+        out = [g for g in found if g[1] not in referred]
+    S.guards = out
+    return out
+
+
+def _hide_guards(S: Model, guards: list) -> Model:
+    """A copy of the model with its guards taken out: they are not found by id and are passed over when the model
+    is walked. The statements are shared, not copied."""
+    if not guards:
+        return S
+    H = copy.copy(S)
+    H.skip = {g[0] for g in guards}
+    if S.table is not None:
+        H.table = array('i', S.table)
+        for g in guards:
+            H.table[g[1]] = -1
+    else:
+        H.index = dict(S.index)
+        for g in guards:
+            del H.index[g[1]]
+    return H
 
 
 def for_each_ref(rec: bytes, fn) -> None:
@@ -691,6 +758,42 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
     t0 = time.perf_counter()
     B, O, T = parse_input(base, 'base'), parse_input(ours, 'ours'), parse_input(theirs, 'theirs')
     t1 = time.perf_counter()
+    top_in = max(B.max_id, O.max_id, T.max_id)
+
+    def counted(S):
+        return {'entities': S.count, 'added': 0, 'changed': 0, 'deleted': 0}
+
+    def file_result(found, sides):
+        # A merge that stops at whole-file conflicts (rules 9.5): no text, and nothing renumbered or merged.
+        found.sort(key=_conflict_key)
+        return {'ok': False, 'text': None, 'conflicts': found, 'resolved': [], 'renumbered': [],
+                'stats': {'base': {'entities': B.count}, 'ours': sides['ours'], 'theirs': sides['theirs'],
+                          'renumbered': 0, 'renumberedSide': None, 'merged': {'entities': 0}, 'maxId': top_in,
+                          'attributeMerges': 0, 'setMerges': 0, 'conflicts': len(found), 'resolved': 0,
+                          'ms': {'parse': round((t1 - t0) * 1000),
+                                 'merge': round((time.perf_counter() - t1) * 1000), 'serialize': 0}}}
+
+    def file_conflict(section, why, on_ours):
+        return _conflict('file', section, None, None, None, None, None, why if on_ours else None,
+                         None if on_ours else why)
+
+    # A side whose FILE_SCHEMA differs from base's holds data of another schema (rules 8, 9.5).
+    def schema_of(m):
+        return next((h for h in m.header if (type_of(h) or b'').upper() == b'FILE_SCHEMA'), None)
+
+    schemas = []
+    if schema_of(O) != schema_of(B):
+        schemas.append(file_conflict('header', b'schema', True))
+    if schema_of(T) != schema_of(B):
+        schemas.append(file_conflict('header', b'schema', False))
+    if schemas:
+        return file_result(schemas, {'ours': counted(O), 'theirs': counted(T)})
+
+    # Guards for STEP ids are taken out of the merge; the highest one is written back where it is needed (rules 4.4).
+    g_b, g_o, g_t = guards_of(B), guards_of(O), guards_of(T)
+    B0, O0, T0 = B, O, T
+    B, O, T = _hide_guards(B, g_b), _hide_guards(O, g_o), _hide_guards(T, g_t)
+    guard_floor = max([max(g[1], g[2]) for g in g_b + g_o + g_t], default=0)
     renumber_ours = renumber != 'theirs'
     SR, SK = (O, T) if renumber_ours else (T, O)
     conflicts, conflict_ids, resolved, conflict_records = [], set(), [], []
@@ -722,8 +825,14 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
 
     def merge_attributes(section, id_, b, o, t, o_raw, t_raw):
         bs, os_, ts = split_record(b), split_record(o), split_record(t)
+
+        def other_gid():
+            # Both sides changed the record, and one of them alone gave it another GlobalId: another instance (5.2).
+            return (section == 'data' and len(bs[1]) > 0 and _GLOBAL_ID.fullmatch(bs[1][0]) is not None
+                    and (os_[1][0] != bs[1][0]) != (ts[1][0] != bs[1][0]))
+
         if (bs is None or os_ is None or ts is None or bs[0] != os_[0] or bs[0] != ts[0]
-                or len(bs[1]) != len(os_[1]) or len(bs[1]) != len(ts[1])):
+                or len(bs[1]) != len(os_[1]) or len(bs[1]) != len(ts[1]) or other_gid()):
             add_conflict(_conflict('entity', section, id_, type_of(b), None, None, b, o_raw, t_raw))
             return b if partial else None
         type_, battrs = bs
@@ -769,6 +878,10 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
     # 1. Additions, collisions and renumbering (rules 4).
     added_o = list(compress(range(O.count), map(lt, lookup(B, O.ids), repeat(0))))
     added_t = list(compress(range(T.count), map(lt, lookup(B, T.ids), repeat(0))))
+    if O.skip:
+        added_o = [j for j in added_o if j not in O.skip]
+    if T.skip:
+        added_t = [j for j in added_t if j not in T.skip]
     side['ours']['added'] = len(added_o)
     side['theirs']['added'] = len(added_t)
     # An id both sides added with the same record is one shared addition; a collision is an id both added differently.
@@ -790,7 +903,7 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
         # With a collision every addition of the renumbered side moves; otherwise all but the shared ones (rules 4.2).
         map_ = {}
         moving = sorted(SR.ids[j] for j in added_r if collision or index_of(SK, SR.ids[j]) < 0)
-        nxt = max(B.max_id, SK.max_id, int(id_floor)) + 1
+        nxt = max(B.max_id, SK.max_id, int(id_floor), guard_floor) + 1
         for id_ in moving:
             map_[id_] = nxt
             nxt += 1
@@ -808,8 +921,26 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
     candidates = sorted(set(compress(range(n_b), map(ne, b_stmts, o_al)))
                         | set(compress(range(n_b), map(ne, b_stmts, t_al))))
     decision, strings, touched = {}, {}, []
+    if B.skip:
+        candidates = [i for i in candidates if i not in B.skip]
+        for i in B.skip:
+            decision[i] = EXCLUDED
+    # Which side alone an output record comes from (1 ours, 2 theirs), for duplicated GlobalIds (rules 9.6).
+    origin = {}
+    # GlobalIds that a side no longer has where base has them, and has where base has none or another (rules 9.5).
+    lost, got = ({}, {}), ({}, {})
+
+    def track(n, id_, b, r):
+        gb, gr = gid_of(b), None if r is None else gid_of(r)
+        if gb == gr:
+            return
+        if gb is not None:
+            lost[n][gb] = id_
+        if gr is not None:
+            got[n][gr] = id_
+
     deletions = 0
-    kept = n_b
+    kept = n_b - len(B.skip or ())
     for i in candidates:
         id_ = B.ids[i]
         b = rec_at(B, i)
@@ -825,6 +956,10 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
             side['theirs']['deleted'] += 1
         elif tc:
             side['theirs']['changed'] += 1
+        if o_raw is None or oc:
+            track(0, id_, b, o_raw)
+        if t_raw is None or tc:
+            track(1, id_, b, t_raw)
         o, t, o_new, t_new = o_raw, t_raw, False, False
         if map_ is not None:
             if renumber_ours:
@@ -846,10 +981,10 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
                 touched.append(i)
             continue
         touched.append(i)
-        # A class change made on one side only is taken when the record keeps its GlobalId: the same object with
-        # another class. Otherwise the id may have been given to a new instance after a deletion: a conflict (rules 5.1).
+        # A change made on one side only that gives the record another GlobalId, or another class without a
+        # GlobalId, reads as another instance on the same id, given after a deletion: a conflict (rules 5.1).
         one = t_raw if not oc else o_raw if not tc else None
-        if one is not None and class_name(one) != class_name(b) and not same_global_id(one, b):
+        if one is not None and reborn(b, one):
             add_conflict(_conflict('entity', 'data', id_, type_of(b), None, None, b, o_raw, t_raw))
             conflict_records.append((id_, b, o_raw, t_raw))
             if partial:
@@ -865,6 +1000,7 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
                 decision[i] = STRING
             else:
                 decision[i] = THEIRS
+            origin[i] = 2
             continue
         if not tc or o == t:
             if o_new:
@@ -872,6 +1008,8 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
                 decision[i] = STRING
             else:
                 decision[i] = OURS
+            if not tc:
+                origin[i] = 1
             continue
         before = len(conflicts)
         m = merge_attributes('data', id_, b, o, t, o_raw, t_raw)
@@ -884,6 +1022,25 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
         else:
             strings[i] = m
             decision[i] = STRING
+
+    # A side on which most GlobalIds that it shares with base sit at other ids is no edit in place of base: one
+    # conflict on the whole file, and nothing else is merged (rules 9.5).
+    rooted = -1
+    rewritten = []
+    for n, S, added in ((0, O, added_o), (1, T, added_t)):
+        for j in added:
+            g = gid_of(rec_at(S, j))
+            if g is not None:
+                got[n][g] = S.ids[j]
+        away = sum(1 for g in got[n] if g in lost[n])
+        if not away:
+            continue
+        if rooted < 0:
+            rooted = sum(1 for i in range(n_b) if (not B.skip or i not in B.skip) and gid_of(rec_at(B, i)) is not None)
+        if away * 2 > rooted - len(lost[n]) + away:
+            rewritten.append(file_conflict('data', b'rewritten', n == 0))
+    if rewritten:
+        return file_result(rewritten, side)
 
     def base_record(i, d):
         if d == STRING:
@@ -953,6 +1110,33 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
                 return orig, None, o_rec(orig) if both else None, rec
             check(x[0], add_record(x), report)
 
+    # A GlobalId that a record from one side and a record from the other side both have in the result (rules 9.6).
+    # Records that both files have, or that a side's file already held twice, are left alone: they were not made by
+    # the merge.
+    by_side = ({}, {})
+
+    def note(n, id_, rec):
+        g = gid_of(rec)
+        if g is not None:
+            by_side[n].setdefault(g, []).append((id_, rec))
+
+    for i, n in origin.items():
+        id_ = B.ids[i]
+        note(n - 1, id_, o_rec(id_) if n == 1 else t_rec(id_))
+    for x in adds:
+        orig = x[1].ids[x[2]]
+        if x[1] is SR and not moved(orig) and index_of(SK, orig) >= 0:
+            continue  # shared: in both files
+        note(0 if x[1] is O else 1, orig, rec_at(x[1], x[2]))
+    twins = []
+    for g, os_list in by_side[0].items():
+        for oid, orec in os_list:
+            for tid, trec in by_side[1].get(g, ()):
+                twins.append((max(oid, tid), min(oid, tid), oid, orec, trec))
+    twins.sort(key=itemgetter(0, 1, 2))
+    for hi, lo, _, orec, trec in twins:
+        conflicts.append(_conflict('duplicate-globalid', 'data', hi, None, 0, lo, None, orec, trec))
+
     # 5. Header (rules 8).
     hb_keys, hb = keyed(B.header)
     ho_keys, ho = keyed(O.header)
@@ -1001,6 +1185,33 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
                 restore(c['ref'])
         while work:
             for_each_ref(work.pop(), restore)
+
+    # 7. The highest guard is written, unchanged and at its id, when the result's other records stay below what it
+    #    protects (rules 4.4).
+    best = None  # (id, value, index, model)
+    for found, S in ((g_b, B0), (g_o, O0), (g_t, T0)):
+        for i, gid_, value in found:
+            a = max(gid_, value)
+            z = -1 if best is None else max(best[0], best[1])
+            if best is None or a > z or (a == z and (gid_ > best[0] or (gid_ == best[0] and (
+                    value > best[1] or (value == best[1] and rec_at(S, i) > rec_at(best[3], best[2])))))):
+                best = (gid_, value, i, S)
+    if best is not None:
+        def kept_at(i):
+            return i >= 0 and decision.get(i, BASE) not in (DELETED, EXCLUDED)
+
+        top = adds[-1][0] if adds else 0
+        order = range(n_b - 1, -1, -1) if B.sorted else sorted(range(n_b), key=B.ids.__getitem__, reverse=True)
+        for i in order:
+            if B.ids[i] <= top:
+                break
+            if (not B.skip or i not in B.skip) and kept_at(i):
+                top = B.ids[i]
+                break
+        taken = kept_at(index_of(B, best[0])) or any(x[0] == best[0] for x in adds)
+        if top < max(best[1], best[0]) and not taken:
+            adds.append((best[0], best[3], best[2], False))
+            adds.sort(key=itemgetter(0))
 
     conflicts.sort(key=_conflict_key)
     resolved.sort(key=_conflict_key)
