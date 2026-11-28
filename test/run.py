@@ -1,0 +1,310 @@
+# Runs every corpus case against python/ifcmerge_py, with the checks of test/run.js in the same order, so that the two
+# runners can be read side by side. The files are read as bytes, the form a server has them in.
+# Run with: python -I test/run.py
+#
+# One check of test/run.js has no counterpart: the output as chunks, an option the Python version does not have. Three
+# checks are added at the end of each case: bytes in give bytes out, text in gives the same file as text, and the
+# command line gives the same result as the library.
+import io
+import json
+import re
+import sys
+import tempfile
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CORPUS = ROOT / 'corpus'
+sys.path.insert(0, str(ROOT / 'python'))
+
+import ifcmerge_py as M  # noqa: E402
+from ifcmerge_py.__main__ import main as cli  # noqa: E402
+
+failures = 0
+checks = 0
+OPTIONS = {'renumber': 'renumber', 'setMerge': 'set_merge', 'resolveOwnerHistory': 'resolve_owner_history',
+           'partial': 'partial'}
+
+
+def dumps(x) -> str:
+    return json.dumps(x, ensure_ascii=False, separators=(',', ':'))
+
+
+def check(name, cond, detail=None) -> bool:
+    global failures, checks
+    checks += 1
+    if cond:
+        return True
+    failures += 1
+    print('  FAIL ' + name + (': ' + str(detail) if detail else ''))
+    return False
+
+
+def conflict_set(conflicts, swap):
+    """The conflicts with ours and theirs exchanged, as a sorted list of JSON strings (a set)."""
+    out = []
+    for c in conflicts:
+        x = dict(c)
+        if swap:
+            x['ours'], x['theirs'] = c['theirs'], c['ours']
+        out.append(dumps(x))
+    return sorted(out)
+
+
+def first_diff(a, b) -> str:
+    """First line where two texts differ, for the report."""
+    x, y = (a or b'').split(b'\n'), (b or b'').split(b'\n')
+    for i in range(max(len(x), len(y))):
+        p, q = (x[i] if i < len(x) else None), (y[i] if i < len(y) else None)
+        if p != q:
+            return f'line {i + 1}: got {p!r}, expected {q!r}'
+    return 'texts are equal'
+
+
+_STRING = re.compile(r"'(?:[^']|'')*'")
+_REF = re.compile(r'#(\d+)')
+
+
+def missing_base_refs(text, base):
+    """Every reference in the text whose target is in base must be in the text too."""
+    m, missing = M.parse(text), []
+    for rec in m.entities.values():
+        for tok in _REF.findall(_STRING.sub("''", rec)):
+            if int(tok) not in m.entities and int(tok) in base.entities:
+                missing.append(int(tok))
+    return missing
+
+
+def chunked_model(x, size):
+    p = M.create_parser()
+    for i in range(0, len(x), size):
+        p.push(x[i:i + size])
+    return p.end()
+
+
+def run_case(folder: Path):
+    read = lambda f: (folder / f).read_bytes()
+    info = json.loads(read('case.json'))
+    base, ours, theirs = read('base.ifc'), read('ours.ifc'), read('theirs.ifc')
+    opts = {OPTIONS[k]: v for k, v in (info.get('options') or {}).items()}
+    before = failures
+    print(info['name'])
+    r = M.merge(base, ours, theirs, **opts)
+
+    if info['expected'] == 'merged':
+        expected = read('expected.ifc')
+        check('merges', r['ok'] and not r['conflicts'], dumps(r['conflicts']))
+        check('equals expected.ifc', r['text'] == expected, first_diff(r['text'], expected))
+        check('expected.ifc is canonical', M.serialize(M.parse(expected)) == expected)
+    else:
+        check('fails', not r['ok'] and r['text'] is None)
+        check('conflicts as in case.json', dumps(r['conflicts']) == dumps(info['conflicts']), dumps(r['conflicts']))
+        p = M.merge(base, ours, theirs, **{**opts, 'partial': True})
+        check('partial: same conflicts', dumps(p['conflicts']) == dumps(r['conflicts']))
+        check('partial: text written', isinstance(p['text'], bytes))
+        if isinstance(p['text'], bytes):
+            missing = missing_base_refs(p['text'], M.parse(base))
+            check('partial: no reference to a deleted entity', not missing, missing)
+
+    # Determinism.
+    again = M.merge(base, ours, theirs, **opts)
+    check('deterministic', again['text'] == r['text'] and dumps(again['conflicts']) == dumps(r['conflicts']))
+
+    # Properties: merge(base, x, base) = x, merge(base, base, x) = x, merge(base, x, x) = x (canonical, base's line breaks).
+    eol = M.parse(base).eol
+    for name, x in (('ours', ours), ('theirs', theirs)):
+        canon = M.serialize(M.parse(x), eol)
+        a, b, c = M.merge(base, x, base), M.merge(base, base, x), M.merge(base, x, x)
+        check(f'merge(base, {name}, base) = {name}', a['ok'] and a['text'] == canon, first_diff(a['text'], canon))
+        check(f'merge(base, base, {name}) = {name}', b['ok'] and b['text'] == canon, first_diff(b['text'], canon))
+        check(f'merge(base, {name}, {name}) = {name}', c['ok'] and c['text'] == canon, first_diff(c['text'], canon))
+
+    # Swapping ours and theirs gives the same set of conflicts; with renumber swapped too, the same text.
+    s = M.merge(base, theirs, ours, **opts)
+    check('swapped: same conflicts', conflict_set(s['conflicts'], True) == conflict_set(r['conflicts'], False),
+          dumps(s['conflicts']))
+    s2 = M.merge(base, theirs, ours, **{**opts, 'renumber': 'theirs'})
+    check('swapped with renumber "theirs": same text', s2['text'] == r['text'], first_diff(s2['text'], r['text']))
+
+    # Reading in chunks gives the same model as reading at once.
+    for size in (1, 13, 4096):
+        check(f'chunked parse ({size})', M.serialize(chunked_model(ours, size)) == M.serialize(M.parse(ours)))
+
+    # Models read in chunks merge like texts.
+    cm = M.merge(chunked_model(base, 13), chunked_model(ours, 13), chunked_model(theirs, 13), **opts)
+    check('merge of chunk-read models', cm['text'] == r['text'] and dumps(cm['conflicts']) == dumps(r['conflicts']),
+          first_diff(cm['text'], r['text']))
+
+    # Resolved owner history turns into the same attribute conflicts with resolve_owner_history=False.
+    if r['resolved']:
+        off = M.merge(base, ours, theirs, **{**opts, 'resolve_owner_history': False})
+        keys = lambda cs: [(c['id'], c['attribute'], c['base'], c['ours'], c['theirs']) for c in cs]
+        check('resolve_owner_history=False gives conflicts', not off['ok'] and keys(off['conflicts']) == keys(r['resolved']),
+              dumps(off['conflicts']))
+
+    compare_with_ifcmerge(folder, info, r, eol)
+
+    # Bytes in give bytes out; text in gives the same file as text.
+    as_text = M.merge(base.decode('utf-8'), ours.decode('utf-8'), theirs.decode('utf-8'), **{**opts, 'partial': True})
+    as_bytes = M.merge(base, ours, theirs, **{**opts, 'partial': True})
+    check('text in gives the same file as text', isinstance(as_text['text'], str)
+          and as_text['text'].encode('utf-8') == as_bytes['text'] and dumps(as_text['conflicts']) == dumps(r['conflicts']))
+
+    # The command line: exit code 0 or 1, the merged file written only when the merge succeeds, the report as JSON.
+    with tempfile.TemporaryDirectory() as tmp:
+        out, report = Path(tmp) / 'merged.ifc', Path(tmp) / 'report.json'
+        args = [str(folder / 'base.ifc'), str(folder / 'ours.ifc'), str(folder / 'theirs.ifc'), str(out),
+                '--report', str(report)]
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            code = cli(args)
+        rep = json.loads(report.read_text('utf-8')) if report.exists() else {}
+        check('command line: exit code and file', code == (0 if r['ok'] else 1) and out.exists() == r['ok']
+              and (not r['ok'] or out.read_bytes() == r['text']), f'exit {code}')
+        check('command line: report', rep.get('ok') == r['ok'] and dumps(rep.get('conflicts')) == dumps(r['conflicts'])
+              and dumps(rep.get('resolved')) == dumps(r['resolved']), dumps(rep)[:300])
+    print('  ok' if failures == before else '  FAILED')
+
+
+# ---------------------------------------------------------------------------------------------------- ifcmerge
+
+tally = {'agrees': [], 'differs': [], 'none': []}
+
+
+def unique_sorted(keys):
+    return sorted(set(keys))
+
+
+def ours_keys(conflicts):
+    """Our conflicts as comparable keys (ifcmerge's attribute index counts from 1, ours from 0)."""
+    return unique_sorted(
+        f"deleted #{c['ref']}" if c['kind'] == 'reference-to-deleted'
+        else f"attribute #{c['id']} {c['attribute']}" if c['kind'] == 'attribute' else f"{c['kind']} #{c['id']}"
+        for c in conflicts)
+
+
+def ifcmerge_keys(report):
+    kind = {'attribute_conflict': 'attribute', 'entity_deleted_and_modified': 'delete-modify', 'class_changed': 'entity',
+            'required_entity_deleted': 'deleted'}
+    return unique_sorted(
+        f"attribute #{c['entity_id']} {c['attribute_index'] - 1}" if c['type'] == 'attribute_conflict'
+        else f"{kind.get(c['type'], c['type'])} #{c['entity_id']}" for c in report['conflicts'])
+
+
+def compare_with_ifcmerge(folder: Path, info, r, eol):
+    """Compares our result with ifcmerge's reference result, when there is one: the same merged file (after reading
+    both in canonical form), or a failure on the same conflicts. case.json says whether the case agrees or differs on
+    purpose."""
+    ref_ifc, ref_txt = folder / 'reference.ifc', folder / 'reference.txt'
+    declared = info.get('ifcmerge') or {'agrees': None}
+    agrees, detail = None, ''
+    if ref_ifc.exists():
+        raw = ref_ifc.read_bytes()
+        canon = None
+        try:
+            canon = M.serialize(M.parse(raw), eol)
+        except M.ParseError as e:
+            detail = f'reference.ifc does not read: {e}'
+        if canon is not None:
+            agrees = r['ok'] and canon == r['text']
+            if agrees:
+                detail = 'same file, byte for byte' if raw == r['text'] else 'same file after canonical reading'
+            elif r['ok']:
+                detail = 'different file, ' + first_diff(canon, r['text']).replace(': got ', ': ifcmerge ').replace(
+                    ', expected ', ', we ')
+            else:
+                detail = 'ifcmerge merges, we fail'
+        else:
+            agrees = False
+    elif ref_txt.exists():
+        txt = ref_txt.read_text('utf-8')
+        at = txt.find('{')
+        theirs_keys = ifcmerge_keys(json.loads(txt[at:])) if at >= 0 else []
+        if r['ok']:
+            agrees, detail = False, 'ifcmerge fails (' + ', '.join(theirs_keys) + '), we merge'
+        else:
+            our_keys = ours_keys(r['conflicts'])
+            agrees = our_keys == theirs_keys
+            detail = ('both fail on ' + ', '.join(our_keys) if agrees
+                      else 'both fail, ifcmerge on ' + ', '.join(theirs_keys) + '; we on ' + ', '.join(our_keys))
+    if agrees is None:
+        tally['none'].append(info['name'])
+        print('  ifcmerge: no reference result yet')
+        return
+    tally['agrees' if agrees else 'differs'].append(info['name'])
+    if agrees:
+        print(f'  ifcmerge: agrees ({detail})')
+    else:
+        print('  ifcmerge: differs' + (' on purpose' if declared.get('agrees') is False else '') + f' ({detail})'
+              + ('\n    reason: ' + declared['reason'] if declared.get('reason') else ''))
+    check('ifcmerge ' + ('agrees' if declared.get('agrees') else 'differs') + ' as case.json says',
+          declared.get('agrees') == agrees)
+
+
+def parser_checks():
+    print('parser')
+    head = ("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('','',(''),(''),'','','');\n"
+            "FILE_SCHEMA(('IFC4'));\nENDSEC;\n")
+    file = lambda data: head + 'DATA;\n' + data + '\nENDSEC;\nEND-ISO-10303-21;\n'
+
+    def throws(name, text, pattern):
+        msg = None
+        try:
+            M.parse(text)
+        except M.ParseError as e:
+            msg = str(e)
+        check(name, msg is not None and re.search(pattern, msg) is not None, msg or 'no error')
+
+    throws('duplicate id', file('#1=IFCA($);\n#1=IFCB($);'), r'Duplicate entity id #1')
+    throws('unterminated string', file("#1=IFCA('abc);"), r'Unexpected end of input')
+    throws('missing end', head + 'DATA;\n#1=IFCA($);\nENDSEC;\n', r'Missing END-ISO-10303-21')
+    throws('second DATA section', head + 'DATA;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n', r'Only one DATA section')
+    throws('bad record', file('#1=IFCA;'), r'Bad record for #1')
+    m = M.parse(file("#1 = IFCA( 'a '' b;c /*x*/' , /* note */ (#2 ,\n #3) ) ;\n#2=IFCB(.T.,$,*);#3=(IFCC()IFCD(1.));"))
+    check('canonical record', m.entities.get(1) == "IFCA('a '' b;c /*x*/',(#2,#3))", m.entities.get(1))
+    check('two records on one line', m.entities.get(2) == 'IFCB(.T.,$,*)' and m.entities.get(3) == '(IFCC()IFCD(1.))')
+    check('text after END is ignored', len(M.parse(file('#1=IFCA($);') + "trailing 'garbage").entities) == 1)
+    check('byte order mark', len(M.parse('﻿' + file('#1=IFCA($);')).entities) == 1)
+    crlf = M.parse(file('#1=IFCA($);').replace('\n', '\r\n'))
+    check('line breaks of the input', crlf.eol == b'\r\n' and M.serialize(crlf).find('\r\n') > 0)
+
+    # Sparse ids out of file order use the dict lookup instead of the dense table.
+    sb = file('#9000000=IFCA(#3);\n#3=IFCB(1.);\n#5000000=IFCC($);')
+    so = file('#9000000=IFCA(#3);\n#3=IFCB(2.);\n#5000000=IFCC($);\n#9000001=IFCD(#5000000);')
+    st = file('#9000000=IFCA(#3);\n#3=IFCB(1.);\n#5000000=IFCC(.T.);\n#9000001=IFCE(#3);')
+    sm = M.merge(sb, so, st)
+    sx = file('#3=IFCB(2.);\n#5000000=IFCC(.T.);\n#9000000=IFCA(#3);\n#9000001=IFCE(#3);\n#9000002=IFCD(#5000000);')
+    check('sparse ids: lookup', M.parse(sb).entities.get(5000000) == 'IFCC($)' and 4 not in M.parse(sb).entities)
+    check('sparse ids: merge, sorted output and renumbering', sm['ok'] and sm['text'] == sx)
+    throws('sparse ids: duplicate', file('#9000000=IFCA($);\n#3=IFCB($);\n#9000000=IFCC($);'),
+           r'Duplicate entity id #9000000')
+
+    # A hand-built model with a dict of records is accepted.
+    hand = {'header': M.parse(sb).header, 'entities': {2: 'IFCB()', 1: 'IFCA(#2)'}, 'data_params': '', 'eol': '\n'}
+    check('hand-built model', M.serialize(hand) == file('#1=IFCA(#2);\n#2=IFCB();')
+          and M.merge(hand, hand, hand)['text'] == M.serialize(hand))
+
+    # A parse error in merge names the input.
+    named = None
+    try:
+        M.merge(sb, so, file('#1=IFCA;'))
+    except M.ParseError as e:
+        named = (e.input, e.line, str(e))
+    check('parse error names the input', named is not None and named[0] == 'theirs' and named[2].startswith('theirs: '),
+          named)
+    print('  ok')
+
+
+def main() -> int:
+    parser_checks()
+    folders = sorted(d for d in CORPUS.iterdir() if (d / 'case.json').exists())
+    for d in folders:
+        run_case(d)
+    print(f"\nifcmerge reference: {len(tally['agrees'])} agree, {len(tally['differs'])} differ on purpose ("
+          + ', '.join(n[:2] for n in tally['differs']) + f"), {len(tally['none'])} without a reference ("
+          + ', '.join(n[:2] for n in tally['none']) + ')')
+    print(f'{len(folders)} cases, {checks} checks, {failures} failures')
+    return 0 if failures == 0 else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
