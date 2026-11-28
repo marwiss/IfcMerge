@@ -1,0 +1,20 @@
+# The Python package of IfcMerge. Install it from the repository, pinned to a commit:
+#   pip install "git+<repository URL>@<commit>#subdirectory=python"
+# or from a checkout: pip install ./python
+# No licence is stated: it is not decided yet (see README.md).
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ifcmerge-py"
+description = "Git-like simple three-way merge of IFC STEP data"
+requires-python = ">=3.10"
+dependencies = []
+dynamic = ["version"]
+
+[tool.setuptools]
+packages = ["ifcmerge_py"]
+
+[tool.setuptools.dynamic]
+version = { attr = "ifcmerge_py.core.VERSION" }
