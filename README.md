@@ -14,7 +14,7 @@ merged this way.
 **Status: trial.** This repository tests whether the method works as our own, small, dependency-free code. There are
 two versions with the same behaviour, JavaScript for the browser and Python for a server, written from the same rules
 and checked against the same corpus and against each other. The corpus has been run through ifcmerge as a black box:
-of the 21 cases it can be run on, 15 agree with it and 6 differ on purpose, each with its reason.
+of the 21 cases it has been run on, 15 agree with it and 6 differ on purpose, each with its reason.
 
 ## Contents
 
@@ -23,7 +23,7 @@ of the 21 cases it can be run on, 15 agree with it and 6 differ on purpose, each
 | `docs/rules.md` | the merge rules, complete enough to implement from; section 12 has the decisions taken from ifcmerge's reference results, section 13 the interfaces |
 | `src/ifcmerge.js` | the JavaScript version: a classic script (no modules, no DOM) for browsers, Web Workers and Node's `vm`; one global `IfcMerge` with `parse`, `createParser`, `merge` and `serialize` |
 | `python/` | the Python version: the package `ifcmerge_py` (Python 3.10 or later, standard library only) with `parse`, `create_parser`, `merge` and `serialize`, and a command line |
-| `corpus/` | 22 cases with `base.ifc`, `ours.ifc`, `theirs.ifc`, `case.json`, `expected.ifc` and ifcmerge's reference result; see `corpus/README.md` |
+| `corpus/` | 23 cases with `base.ifc`, `ours.ifc`, `theirs.ifc`, `case.json`, `expected.ifc` and ifcmerge's reference result; see `corpus/README.md` |
 | `test/` | the test runners, the cross-check of the two versions, the corpus generator and the timing scripts |
 
 ## JavaScript

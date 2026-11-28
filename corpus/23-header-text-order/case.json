@@ -1,0 +1,11 @@
+{
+  "name": "23-header-text-order",
+  "description": "Both sides change the FILE_NAME time stamp, to texts that differ first where ours has U+FF5E (a fullwidth tilde) and theirs has U+1F550 (a clock face, a character above U+FFFF). The greater text wins, and texts are ordered by code point, as their bytes in UTF-8 are: theirs wins. Ordered by UTF-16 code unit, as a JavaScript string compares, ours would.",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "No reference result yet."
+  }
+}

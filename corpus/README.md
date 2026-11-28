@@ -46,4 +46,4 @@ adds its results next to ours. Only the outputs go into this repository, never i
 The reference files are kept exactly as ifcmerge wrote them and are never edited; `.gitattributes` keeps their line
 breaks. The decisions taken from them, and the reasons for the deliberate differences, are in `docs/rules.md`
 section 12. Case 21 was added after the first reference run and got its reference in a second run, the same way.
-Case 22 has no reference: it needs an option that ifcmerge does not have.
+Case 22 has no reference: it needs an option that ifcmerge does not have. Case 23 waits for its reference.

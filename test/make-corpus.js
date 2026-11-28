@@ -476,6 +476,19 @@ add({
   }
 });
 
+add({
+  name: '23-header-text-order',
+  description: 'Both sides change the FILE_NAME time stamp, to texts that differ first where ours has U+FF5E (a fullwidth tilde) and theirs has U+1F550 (a clock face, a character above U+FFFF). The greater text wins, and texts are ordered by code point, as their bytes in UTF-8 are: theirs wins. Ordered by UTF-16 code unit, as a JavaScript string compares, ours would.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    const stamp = (mark) => `FILE_NAME('model.ifc','2026-11-05T10:00:00 ${mark}',('Author'),('Organisation'),'IfcMerge corpus','IfcMerge corpus 0.1','')`;
+    ours.header[1] = stamp('～');
+    theirs.header[1] = stamp('\u{1F550}');
+    exp.header[1] = theirs.header[1];
+    return { ours, theirs, expected: exp };
+  }
+});
+
 // What ifcmerge does with each case, as its reference results show (corpus/README.md), and why we differ where we do.
 const IFCMERGE = {
   '09-renumber-references': 'ifcmerge also rewrites #77 inside a string (\'Next to #77\' becomes \'Next to #86\'). Strings are data and are never rewritten (rules 4.3).',
@@ -487,7 +500,8 @@ const IFCMERGE = {
 };
 // Cases without a reference result from ifcmerge, and why.
 const NO_REFERENCE = {
-  '22-id-floor': 'ifcmerge has no id floor, so it cannot be run on this case as it is meant.'
+  '22-id-floor': 'ifcmerge has no id floor, so it cannot be run on this case as it is meant.',
+  '23-header-text-order': 'No reference result yet.'
 };
 
 fs.mkdirSync(OUT, { recursive: true });

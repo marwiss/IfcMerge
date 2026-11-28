@@ -21,6 +21,10 @@ own choice of details; no code was read or taken.
 - **value equality**: two records or attributes are equal when their canonical texts are equal character by
   character. Nothing is decoded or normalised beyond 2.4: `1.`, `1.0` and `1.E0` are three different values, and so
   are `'\X2\00E4\X0\'` and a string with the same character written another way.
+- **text order**: where texts are sorted or compared for the greater one (5.4, 8, 9.2), they are ordered by Unicode
+  code point, character by character, a shorter text before a longer one that starts with it. This is the order of
+  their bytes in UTF-8. It is not the order of UTF-16 code units, in which a JavaScript string compares: the two differ
+  for characters above U+FFFF (corpus case 23).
 
 ## 2. Parsing
 
@@ -193,8 +197,8 @@ The set merge of `bi`, `oi` and `ti`, with duplicates ignored:
 
 1. **Kept**: the items of `bi` that are in both `oi` and `ti`.
 2. **Added**: the items of `oi` or `ti` that are not in `bi`.
-3. The result is kept and added together, each item once, **sorted as text** (character code by character code, so
-   `#109` comes before `#39`), written as `(#a,#b,...)`. An item removed by either side is removed. The order of a set
+3. The result is kept and added together, each item once, **sorted as text** (in the text order of 1, so `#109`
+   comes before `#39`), written as `(#a,#b,...)`. An item removed by either side is removed. The order of a set
    has no meaning; sorting as text is what ifcmerge writes, so the two tools give the same bytes.
 4. An empty result is written `$` if `oi` or `ti` is `$`, otherwise `()`.
 
@@ -254,9 +258,9 @@ References to ids that exist in none of the three files were already broken in t
 Header records are matched by name (`FILE_DESCRIPTION`, `FILE_NAME`, `FILE_SCHEMA`, ...); a name that occurs more than
 once is matched by name and occurrence (`NAME#2` for the second). They are merged with 5.1, 5.2 and 6, without set
 attributes, with one exception: when both sides changed attribute 1 of `FILE_NAME` (the time stamp) to different values,
-the result is the greater of the two, comparing the canonical texts character by character (for ISO 8601 time stamps
-in the same form: the later one). Header records added on both sides with different records are a conflict of kind
-`entity` with base `null`. The output keeps the base order, followed by added records in ascending order of their
+the result is the greater of the two canonical texts in text order (1); for ISO 8601 time stamps in the same form
+that is the later one. Header records added on both sides with different records are a conflict of kind
+`entity` with base `null`. The output keeps the base order, followed by added records in the text order of their
 keys. A schema change on one side is merged as an ordinary header change; this tool does not check the data against
 it. (ifcmerge keeps base's header instead; see 12, decision 3.)
 
@@ -292,7 +296,7 @@ the same text (`#78` and `#78`) for different instances; corpus case 18 is an ex
 
 ### 9.2 Order
 
-Header conflicts come first, ordered by key; then data conflicts by `id`, then `attribute` (`null` first), then `kind`,
+Header conflicts come first, ordered by key in text order; then data conflicts by `id`, then `attribute` (`null` first), then `kind`,
 then `ref` (`null` first), then those with a non-null `ours` first.
 
 ### 9.3 Failure and partial output

@@ -508,7 +508,7 @@
     for (const x of bl) if (os.has(x) && ts.has(x) && !seen.has(x)) { seen.add(x); out.push(x); }
     for (const x of ol) if (!bs.has(x) && !seen.has(x)) { seen.add(x); out.push(x); }
     for (const x of tl) if (!bs.has(x) && !seen.has(x)) { seen.add(x); out.push(x); }
-    out.sort(); // as text, character code by character code (rules 5.4)
+    out.sort(); // as text (rules 5.4); references are ASCII, so the default order is the order of rules 1
     if (out.length === 0) return o === '$' || t === '$' ? '$' : '()';
     return '(' + out.join(',') + ')';
   }
@@ -534,9 +534,25 @@
     return { keys, map };
   }
 
+  /**
+   * Compares two texts code point by code point, which is how their bytes in UTF-8 compare (rules 1). The operators
+   * < and > compare the UTF-16 code units of a string instead, and so put the characters above U+FFFF, which are
+   * written as two units from U+D800 to U+DFFF, before U+E000 to U+FFFF.
+   */
+  function compareText(a, b) {
+    const n = Math.min(a.length, b.length);
+    for (let i = 0; i < n; i++) {
+      const x = a.charCodeAt(i), y = b.charCodeAt(i);
+      if (x === y) continue;
+      if (x >= 0xD800 && y >= 0xD800 && (x <= 0xDFFF) !== (y <= 0xDFFF)) return x <= 0xDFFF ? 1 : -1;
+      return x - y;
+    }
+    return a.length - b.length;
+  }
+
   function compareConflicts(a, c) {
     if (a.section !== c.section) return a.section === 'header' ? -1 : 1;
-    if (a.id !== c.id) return typeof a.id === 'number' ? a.id - c.id : (a.id < c.id ? -1 : 1);
+    if (a.id !== c.id) return typeof a.id === 'number' ? a.id - c.id : compareText(a.id, c.id);
     const aa = a.attribute === null ? -1 : a.attribute, ca = c.attribute === null ? -1 : c.attribute;
     if (aa !== ca) return aa - ca;
     if (a.kind !== c.kind) return a.kind < c.kind ? -1 : 1;
@@ -697,7 +713,7 @@
           const v = mergeSet(bi, oi, ti);
           if (v !== null) { attrs[i] = v; counts.setMerges++; continue; }
         }
-        if (section === 'header' && bs.type === 'FILE_NAME' && i === 1) { attrs[i] = oi > ti ? oi : ti; continue; }
+        if (section === 'header' && bs.type === 'FILE_NAME' && i === 1) { attrs[i] = compareText(oi, ti) > 0 ? oi : ti; continue; }
         if (oAttrs === null) {
           oAttrs = oRaw === o ? os.attrs : splitRecord(oRaw).attrs;
           tAttrs = tRaw === t ? ts.attrs : splitRecord(tRaw).attrs;
@@ -856,7 +872,7 @@
     const addedKeys = [];
     for (const key of ho.keys) if (!hb.map.has(key)) addedKeys.push(key);
     for (const key of ht.keys) if (!hb.map.has(key) && !ho.map.has(key)) addedKeys.push(key);
-    addedKeys.sort();
+    addedKeys.sort(compareText);
     for (const key of addedKeys) {
       const o = ho.map.get(key), t = ht.map.get(key);
       if (o !== undefined && t !== undefined && o !== t) {
