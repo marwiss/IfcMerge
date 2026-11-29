@@ -12,6 +12,8 @@ can be kept without comparing files. The same text goes into the notes of the ta
   `,`, `(` or `)` outside strings, is put in normalized form to compare them (`docs/rules.md` 2.8). The results are
   the same.
 - `test/bench-real.js --bytes` gives the model to `parse` as bytes, as a browser worker does.
+- Fixed (Python): a side with an id far above base's ids, such as `#900000000000` next to ids below a million, ran
+  out of memory, since the id table was made as large as the largest id.
 
 ## 0.6.0 (2026-11-29)
 

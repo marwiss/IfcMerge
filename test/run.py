@@ -489,6 +489,13 @@ def parser_checks():
     hand_big = raised(lambda: M.merge({'header': M.parse(lb).header, 'entities': {2 ** 70: 'IFCA()'}}, lb, lb))
     check('hand-built id past 15 digits', isinstance(hand_big, M.IdRangeError) and not isinstance(hand_big, M.ParseError),
           repr(hand_big))
+    # A side with an id far above base's dense ids merges without a table that large (it ran out of memory in 0.6.0).
+    far = raised(lambda: M.merge(lb, file('#1=IFCA($);\n#900000000000=IFCB($);'), lb))
+    if far is None:
+        far = M.merge(lb, file('#1=IFCA($);\n#900000000000=IFCB($);'), lb)
+        check('an added id far above the others', far['ok'] and '#900000000000=IFCB($);' in far['text'], far['text'])
+    else:
+        check('an added id far above the others', False, repr(far))
     # Unknown values of the options edition and strings (rules 13).
     bad_edition = raised(lambda: M.merge(lb, lo, lt, edition='newest'))
     check('unknown edition', isinstance(bad_edition, ValueError) and not isinstance(bad_edition, M.IdRangeError) and 'Unknown edition newest' in str(bad_edition),

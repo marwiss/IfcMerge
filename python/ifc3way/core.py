@@ -178,6 +178,9 @@ def lookup(S: Model, ids) -> 'map':
         t = S.table
         top = max(ids) if len(ids) else 0
         if top >= len(t):
+            if top > 4 * len(t) + 1048576:  # ids far above the table: look them up one by one
+                n = len(t)
+                return map(lambda i: t[i] if i < n else -1, ids)
             t = t + array('i', [-1]) * (top + 1 - len(t))
         return map(t.__getitem__, ids)
     return map(S.index.get, ids, repeat(-1))
