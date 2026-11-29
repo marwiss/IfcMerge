@@ -1,8 +1,8 @@
 """
-IfcMerge for Python: a simple three-way merge of IFC STEP data (ISO 10303-21), entity instance by entity instance.
+IFC Three-Way Merge for Python: a simple three-way merge of IFC STEP data (ISO 10303-21), entity instance by entity instance.
 
 The rules it implements are written down in docs/rules.md; section numbers in the comments refer to that file. The
-structure follows src/ifcmerge.js function by function, under the same names in snake_case, so that a reviewer can
+structure follows src/ifc3way.js function by function, under the same names in snake_case, so that a reviewer can
 read the two side by side. Where the Python differs, it is to let the C parts of the standard library (bytes methods,
 re, array, map) do the work per entity:
 
@@ -10,7 +10,7 @@ re, array, map) do the work per entity:
   array and a dense id table (or a dict when ids are sparse); a file laid out one statement per line, as writers do, is
   read with one regular expression, other files statement by statement as in the JavaScript;
 - the merge finds the base entities that a side changed or deleted in bulk, and applies the per-record rules of
-  src/ifcmerge.js only to those;
+  src/ifc3way.js only to those;
 - the output is joined from the statements in one step.
 
 The method follows the ifcmerge whitepaper (see README.md); no code was taken from ifcmerge.
@@ -44,7 +44,7 @@ class ParseError(ValueError):
 
     def __init__(self, message: str, line: int):
         super().__init__(f'{message} (line {line})')
-        self.code = 'IFCMERGE_PARSE'
+        self.code = 'IFC3WAY_PARSE'
         self.line = line
         self.input = None
 
@@ -305,7 +305,7 @@ class _Parser:
 
 
 def create_parser(encoding=None) -> _Parser:
-    """A parser fed with push(chunk) and finished with end(). Unlike src/ifcmerge.js it collects the pieces and reads
+    """A parser fed with push(chunk) and finished with end(). Unlike src/ifc3way.js it collects the pieces and reads
     them at end(), because Python reads a whole file in one call and the fast path needs the text in one piece."""
     return _Parser(encoding)
 
@@ -487,7 +487,7 @@ def type_of(rec: bytes):
 
 def class_name(rec: bytes):
     """The class of a record: its type name in upper case, or for a complex record the type names of its parts in
-    upper case, written b'(A,B)' (rules 5.1). Only ASCII letters change case, as in src/ifcmerge.js."""
+    upper case, written b'(A,B)' (rules 5.1). Only ASCII letters change case, as in src/ifc3way.js."""
     if rec[:1] != b'(':
         p = rec.find(b'(')
         return rec[:p].upper() if p > 0 else None
@@ -3022,7 +3022,7 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
     """Three-way merge of base, ours and theirs (rules 3-10); each is STEP text (bytes or str) or a parsed model.
     New ids are given out above id_floor (rules 4.2).
 
-    Returns {'ok', 'text', 'conflicts', 'resolved', 'renumbered', 'stats'} like src/ifcmerge.js; text is bytes, or str
+    Returns {'ok', 'text', 'conflicts', 'resolved', 'renumbered', 'stats'} like src/ifc3way.js; text is bytes, or str
     when base was given as str, and None when the merge fails (unless partial); renumbered is the list of pairs
     [old id, new id], in ascending order.
     """
@@ -3222,7 +3222,7 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
         return map_ is not None and id_ in map_
 
     # 2. Records present in base (rules 5 and 6). The base entities that neither side touched keep decision BASE;
-    #    they are found in bulk, and the rest go through the same steps as in src/ifcmerge.js.
+    #    they are found in bulk, and the rest go through the same steps as in src/ifc3way.js.
     n_b = B.count
     b_stmts = B.stmts
     o_al = list(map(O.stmts.__getitem__, lookup(O, B.ids)))

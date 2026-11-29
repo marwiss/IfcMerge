@@ -33,8 +33,8 @@ const models = opts('model');
 const seed = Number(opts('seed')[0] || 20261129);
 
 const ctx = vm.createContext({});
-vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'ifcmerge.js'), 'utf8'), ctx);
-const M = ctx.IfcMerge;
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'ifc3way.js'), 'utf8'), ctx);
+const M = ctx.Ifc3Way;
 
 function prng(s) {
   return () => {

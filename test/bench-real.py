@@ -1,4 +1,4 @@
-# Timing and peak memory of python/ifcmerge_py on a real model: the Python counterpart of test/bench-real.js. The model
+# Timing and peak memory of python/ifc3way on a real model: the Python counterpart of test/bench-real.js. The model
 # is only read; ours and theirs are built from it in memory, with the same edits from the same seed as in the
 # JavaScript script, and are never written to disk. For a model in UTF-8 the merged output is therefore byte for byte
 # the one JavaScript writes, and the two scripts print the same sha256. Each run is a fresh process, so that its peak
@@ -247,7 +247,7 @@ def mb(b: int) -> int:
 
 
 def child(model: str, scenario: str, sequential: bool) -> None:
-    import ifcmerge_py as M
+    import ifc3way as M
     base = Path(model).read_bytes()
     ours, theirs, expected = variants(base, scenario == 'conflicts')
     gen_peak = peak_bytes()
@@ -266,7 +266,7 @@ def child(model: str, scenario: str, sequential: bool) -> None:
     t2 = time.perf_counter()
     peak = peak_bytes()
     out = {
-        'lib': 'ifcmerge_py', 'scenario': scenario, 'output': 'bytes', 'reading': 'sequential' if sequential else 'texts held', 'ok': r['ok'], 'conflicts': len(r['conflicts']),
+        'lib': 'ifc3way', 'scenario': scenario, 'output': 'bytes', 'reading': 'sequential' if sequential else 'texts held', 'ok': r['ok'], 'conflicts': len(r['conflicts']),
         'expectedConflicts': expected, 'kinds': ','.join(sorted(c['kind'] for c in r['conflicts'])),
         'renumbered': r['stats']['renumbered'], 'setMerges': r['stats']['setMerges'],
         'parse': round((t1 - t0) * 1000), 'merge': r['stats']['ms']['merge'], 'write': r['stats']['ms']['serialize'],
@@ -292,14 +292,14 @@ def parent(args) -> int:
         return 1
     med = lambda k: sorted(r[k] for r in results)[len(results) // 2]
     rng = lambda k: f'{min(r[k] for r in results)}-{max(r[k] for r in results)}'
-    print(f"median of {len(results)} (ifcmerge_py, {args.scenario}): parse {med('parse')} ms ({rng('parse')}), "
+    print(f"median of {len(results)} (ifc3way, {args.scenario}): parse {med('parse')} ms ({rng('parse')}), "
           f"merge {med('merge')} ms ({rng('merge')}), write {med('write')} ms ({rng('write')}), total {med('total')} ms "
           f"({rng('total')}), peak {med('peakMb')} MB ({rng('peakMb')}), generation peak {med('genPeakMb')} MB")
     return 0
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description='Timing and peak memory of ifcmerge_py on a real model.')
+    ap = argparse.ArgumentParser(description='Timing and peak memory of ifc3way on a real model.')
     ap.add_argument('model')
     ap.add_argument('--scenario', choices=('conflicts', 'clean'), default='conflicts')
     ap.add_argument('--runs', type=int, default=3)

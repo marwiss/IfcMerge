@@ -1,10 +1,10 @@
-// The JavaScript half of the cross-check in test/cross.py: runs a list of merges with src/ifcmerge.js in one process
-// and writes what each gave, for the Python half to compare with python/ifcmerge_py.
+// The JavaScript half of the cross-check in test/cross.py: runs a list of merges with src/ifc3way.js in one process
+// and writes what each gave, for the Python half to compare with python/ifc3way.
 //
 //   node test/cross.js <jobs.json> <outdir>
 //
 // jobs.json: [{name, base, ours, theirs, options}] with paths to the three files, read as bytes, and the options of
-// IfcMerge.merge.
+// Ifc3Way.merge.
 // Written to outdir: <index>.js.ifc with the merged text where there is one, and results.json with, per job,
 // {ok, text (whether a text was written), conflicts, resolved, renumbered, stats without the timings} or {error}.
 'use strict';
@@ -19,8 +19,8 @@ if (!jobsFile || !outDir) {
 }
 
 const ctx = vm.createContext({ performance });
-vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'ifcmerge.js'), 'utf8'), ctx, { filename: 'ifcmerge.js' });
-const M = ctx.IfcMerge;
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'ifc3way.js'), 'utf8'), ctx, { filename: 'ifc3way.js' });
+const M = ctx.Ifc3Way;
 
 const jobs = JSON.parse(fs.readFileSync(jobsFile, 'utf8'));
 const results = jobs.map((job, i) => {
@@ -33,7 +33,7 @@ const results = jobs.map((job, i) => {
     return { ok: r.ok, text: r.text !== null, conflicts: r.conflicts, resolved: r.resolved, renumbered: r.renumbered,
       stats };
   } catch (e) {
-    if (e.code !== 'IFCMERGE_PARSE') throw e;
+    if (e.code !== 'IFC3WAY_PARSE') throw e;
     return { error: { code: e.code, message: e.message, line: e.line, input: e.input || null } };
   }
 });

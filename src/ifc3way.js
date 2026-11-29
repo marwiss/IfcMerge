@@ -1,8 +1,8 @@
 /*
- * IfcMerge: a simple three-way merge of IFC STEP data (ISO 10303-21), entity instance by entity instance.
+ * IFC Three-Way Merge: a simple three-way merge of IFC STEP data (ISO 10303-21), entity instance by entity instance.
  *
  * A classic script: no modules, no imports, no DOM. It runs in a browser page, in a Web Worker (importScripts) and in
- * Node's vm module, and defines one global, IfcMerge, with parse, createParser, merge and serialize.
+ * Node's vm module, and defines one global, Ifc3Way, with parse, createParser, merge and serialize.
  * The rules it implements are written down in docs/rules.md; section numbers in the comments refer to that file.
  * The method follows the ifcmerge whitepaper (see README.md); no code was taken from ifcmerge.
  *
@@ -33,7 +33,7 @@
   /** @returns {Error} a parse error that names the line. */
   function parseError(message, line) {
     const e = new Error(message + ' (line ' + line + ')');
-    e.code = 'IFCMERGE_PARSE';
+    e.code = 'IFC3WAY_PARSE';
     e.line = line;
     return e;
   }
@@ -2932,7 +2932,7 @@
   function asModel(x, name, encoding) {
     if (typeof x === 'string' || ArrayBuffer.isView(x)) {
       try { return parse(x, { encoding }); } catch (e) {
-        if (e.code === 'IFCMERGE_PARSE') { e.message = name + ': ' + e.message; e.input = name; }
+        if (e.code === 'IFC3WAY_PARSE') { e.message = name + ': ' + e.message; e.input = name; }
         throw e;
       }
     }
@@ -3501,5 +3501,5 @@
     return result;
   }
 
-  root.IfcMerge = Object.freeze({ version: VERSION, parse, createParser, merge, serialize, splitRecord });
+  root.Ifc3Way = Object.freeze({ version: VERSION, parse, createParser, merge, serialize, splitRecord });
 })(typeof globalThis !== 'undefined' ? globalThis : typeof self !== 'undefined' ? self : this);

@@ -9,8 +9,8 @@ const path = require('path');
 const vm = require('vm');
 
 const ctx = vm.createContext({ performance });
-vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'ifcmerge.js'), 'utf8'), ctx);
-const M = ctx.IfcMerge;
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'ifc3way.js'), 'utf8'), ctx);
+const M = ctx.Ifc3Way;
 
 const targetMb = Number(process.argv[2]) || 50;
 const guid = (n) => '1Bench' + String(n).padStart(16, '0');

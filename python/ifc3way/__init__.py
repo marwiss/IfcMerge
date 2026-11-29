@@ -1,4 +1,4 @@
-"""IfcMerge for Python: a simple three-way merge of IFC STEP data. See docs/rules.md and src/ifcmerge.js."""
+"""IFC Three-Way Merge for Python: a simple three-way merge of IFC STEP data. See docs/rules.md and src/ifc3way.js."""
 from .core import VERSION as __version__
 from .core import Model, ParseError, create_parser, merge, parse, serialize, share_statements, split_record
 

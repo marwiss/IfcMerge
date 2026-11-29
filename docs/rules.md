@@ -1,8 +1,8 @@
-# IfcMerge merge rules
+# IFC Three-Way Merge: the merge rules
 
 Version 0.1 (trial). These rules define a three-way merge of IFC files in the STEP physical file format
 (ISO 10303-21, "SPF"). They are written so that the merge can be implemented from this document alone; the JavaScript
-in `src/ifcmerge.js` implements them, and the corpus in `corpus/` gives one worked case per rule.
+in `src/ifc3way.js` implements them, and the corpus in `corpus/` gives one worked case per rule.
 
 Source of the method: the whitepaper of ifcmerge by Bruno Postle (`docs/whitepaper.rst` in
 github.com/brunopostle/ifcmerge) and its README. The idea taken from there is that entity instances are matched by
@@ -597,11 +597,11 @@ compares conflicts.
 
 ## 13. Interface
 
-- `IfcMerge.parse(input)` takes a string or a `Uint8Array` (2.6) and returns a model `{header, dataParams, eol, maxId, entities, store}`: `header` is the list of
+- `Ifc3Way.parse(input)` takes a string or a `Uint8Array` (2.6) and returns a model `{header, dataParams, eol, maxId, entities, store}`: `header` is the list of
   canonical header records, `entities` a read-only Map-like view (`get`, `has`, `size`, `keys`, `values`, `entries`,
   `forEach`) from id to canonical record, and `store` the internal index (see below).
-- `IfcMerge.createParser()` returns `{push(chunk), end()}` for reading a file in pieces; `end()` returns the model.
-- `IfcMerge.merge(base, ours, theirs, options)` takes strings, `Uint8Array`s or models (also hand-built
+- `Ifc3Way.createParser()` returns `{push(chunk), end()}` for reading a file in pieces; `end()` returns the model.
+- `Ifc3Way.merge(base, ours, theirs, options)` takes strings, `Uint8Array`s or models (also hand-built
   `{header, entities: Map}`)
   and returns `{ok, text, conflicts, resolved, renumbered, stats}`. In a hand-built model the ids are whole numbers
   from 0 to the largest id of 2.5; other ids, an `idFloor` above that id, and new ids that would pass it (4.2) throw a
@@ -620,9 +620,9 @@ compares conflicts.
   in ascending order, also where the new id happens to be the old one (corpus case 29), and empty when nothing is
   renumbered; `stats.renumberedSide` names the side, and is `null` when nothing is renumbered. `stats.maxId` is the largest id in the three files and among the new
   ids: the id floor to give the next merge of the same file.
-- `IfcMerge.serialize(model, {chunks})` writes a model as in 10, as one string or as chunks.
+- `Ifc3Way.serialize(model, {chunks})` writes a model as in 10, as one string or as chunks.
 
-The Python package `ifcmerge_py` has the same functions under Python names, and gives the same bytes, conflicts and
+The Python package `ifc3way` has the same functions under Python names, and gives the same bytes, conflicts and
 errors (`test/cross.py` checks that):
 
 - `parse(text)`, `create_parser()` with `push(chunk)` and `end()`, `serialize(model, eol=None)` and
@@ -634,12 +634,12 @@ errors (`test/cross.py` checks that):
 - A file that does not read raises `ParseError`, with `line`, and in `merge` with `input` (`base`, `ours` or `theirs`).
   Where JavaScript throws a `RangeError` (ids in a hand-built model, the id floor, new ids), Python raises a
   `ValueError` that is not a `ParseError`.
-- `python -m ifcmerge_py base.ifc ours.ifc theirs.ifc merged.ifc` merges files. Options: `--renumber ours|theirs`,
+- `python -m ifc3way base.ifc ours.ifc theirs.ifc merged.ifc` merges files. Options: `--renumber ours|theirs`,
   `--no-set-merge`, `--no-resolve-owner-history`, `--id-floor N`, `--encoding INPUT=NAME` (for example
   `--encoding ours=windows-1250`, once per input), `--partial` and `--report FILE`. Exit code 0:
   merged, and `merged.ifc` is written. Exit code 1: conflicts, and `merged.ifc` is left alone, or with `--partial`
   written with every conflict resolved to base. Exit code 2: an input does not read, new ids would pass the largest id
-  (4.2, error code `IFCMERGE_RANGE`), or the command is used wrongly (also `--id-floor` above the largest id).
+  (4.2, error code `IFC3WAY_RANGE`), or the command is used wrongly (also `--id-floor` above the largest id).
   The report is written as JSON to standard output, or to the file of `--report`: `{"ok", "conflicts", "resolved",
   "renumbered", "stats", "version"}`, or for exit code 2 `{"ok": false, "error": {"code", "input", "line",
   "message"}}`. Every input is read before anything is written, and `merged.ifc` is replaced in one step, so it may be

@@ -1,4 +1,4 @@
-# Runs every corpus case against python/ifcmerge_py, with the checks of test/run.js in the same order, so that the two
+# Runs every corpus case against python/ifc3way, with the checks of test/run.js in the same order, so that the two
 # runners can be read side by side. The files are read as bytes, the form a server has them in.
 # Run with: python -I test/run.py
 #
@@ -18,8 +18,8 @@ ROOT = Path(__file__).resolve().parent.parent
 CORPUS = ROOT / 'corpus'
 sys.path.insert(0, str(ROOT / 'python'))
 
-import ifcmerge_py as M  # noqa: E402
-from ifcmerge_py.__main__ import main as cli  # noqa: E402
+import ifc3way as M  # noqa: E402
+from ifc3way.__main__ import main as cli  # noqa: E402
 
 failures = 0
 checks = 0
@@ -502,7 +502,7 @@ def parser_checks():
             code = cli(names + [str(out), '--id-floor', str(big), '--report', str(report)])
         rep = json.loads(report.read_text('utf-8')) if report.exists() else {}
         check('command line: new ids past 15 digits', code == 2 and not out.exists()
-              and rep.get('error', {}).get('code') == 'IFCMERGE_RANGE', f'exit {code} {rep}')
+              and rep.get('error', {}).get('code') == 'IFC3WAY_RANGE', f'exit {code} {rep}')
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             try:
                 code = cli(names + [str(out), '--encoding', 'ours=klingon'])
@@ -556,18 +556,18 @@ def name_checks():
 def package_checks():
     """The two versions carry the same version number, and the package's licence file is the repository's."""
     print('package')
-    js = re.search(r"const VERSION = '([^']*)';", (ROOT / 'src' / 'ifcmerge.js').read_text('utf-8'))
+    js = re.search(r"const VERSION = '([^']*)';", (ROOT / 'src' / 'ifc3way.js').read_text('utf-8'))
     check('same version in JavaScript and Python', js is not None and js.group(1) == M.__version__,
-          js.group(1) if js else 'no VERSION in src/ifcmerge.js')
+          js.group(1) if js else 'no VERSION in src/ifc3way.js')
     check('python/LICENSE is LICENSE', (ROOT / 'python' / 'LICENSE').read_bytes() == (ROOT / 'LICENSE').read_bytes())
     # CHANGELOG.md: the version has a section, and "unchanged since X" holds the script's SHA-256 at X.
     log = (ROOT / 'CHANGELOG.md').read_text('utf-8')
     check('CHANGELOG.md has the version', f'\n## {M.__version__} (' in log, M.__version__)
-    since = re.search(r'\n## Unreleased\n[\s\S]*?`src/ifcmerge\.js`: unchanged since ([^.\s]+(?:\.[0-9]+)*)\.', log)
+    since = re.search(r'\n## Unreleased\n[\s\S]*?`src/ifc3way\.js`: unchanged since ([^.\s]+(?:\.[0-9]+)*)\.', log)
     if since:
         at = re.search(r'\n## ' + re.escape(since.group(1)) + r' \([^)]*\)\n[\s\S]*?SHA-256 `([0-9a-f]{64})`', log)
-        sha = hashlib.sha256((ROOT / 'src' / 'ifcmerge.js').read_bytes()).hexdigest()
-        check('src/ifcmerge.js unchanged as CHANGELOG.md says', at is not None and at.group(1) == sha,
+        sha = hashlib.sha256((ROOT / 'src' / 'ifc3way.js').read_bytes()).hexdigest()
+        check('src/ifc3way.js unchanged as CHANGELOG.md says', at is not None and at.group(1) == sha,
               f'{since.group(1)}: {at.group(1) if at else "no SHA-256"} vs {sha}')
     print('  ok')
 

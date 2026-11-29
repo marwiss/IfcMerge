@@ -1,5 +1,5 @@
 """
-Writes the schema tables into src/ifcmerge.js and python/ifcmerge_py/core.py, from buildingSMART's EXPRESS schemas:
+Writes the schema tables into src/ifc3way.js and python/ifc3way/core.py, from buildingSMART's EXPRESS schemas:
 the set attributes (docs/rules.md 5.4) and the attribute names (docs/rules.md 9.1).
 
     python -I tools/schema_tables.py IFC2X3=<IFC2X3_TC1.exp> IFC4=<IFC4_ADD2_TC1.exp> IFC4X3=<IFC4X3_ADD2.exp> [--check]
@@ -34,8 +34,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TARGETS = {
-    ROOT / 'src' / 'ifcmerge.js': ('  // BEGIN SCHEMA TABLES', '  // END SCHEMA TABLES', 'js'),
-    ROOT / 'python' / 'ifcmerge_py' / 'core.py': ('# BEGIN SCHEMA TABLES', '# END SCHEMA TABLES', 'py'),
+    ROOT / 'src' / 'ifc3way.js': ('  // BEGIN SCHEMA TABLES', '  // END SCHEMA TABLES', 'js'),
+    ROOT / 'python' / 'ifc3way' / 'core.py': ('# BEGIN SCHEMA TABLES', '# END SCHEMA TABLES', 'py'),
 }
 KEYS = ('IFC2X3', 'IFC4', 'IFC4X3')
 FAMILIES = ('IFCPROPERTY', 'IFCPHYSICALQUANTITY', 'IFCPROPERTYTEMPLATE', 'IFCMATERIALCONSTITUENT',

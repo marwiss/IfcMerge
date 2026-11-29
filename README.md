@@ -1,4 +1,4 @@
-# IfcMerge
+# IFC Three-Way Merge
 
 Git-like simple three-way merge of IFC STEP data.
 
@@ -62,11 +62,11 @@ short:
 The method comes from ifcmerge by Bruno Postle
 ([github.com/brunopostle/ifcmerge](https://github.com/brunopostle/ifcmerge)), as its README and whitepaper describe it:
 instances are matched by id, compared attribute by attribute, the additions of one side are renumbered so that they do
-not collide, and lists of relationship members can merge as sets. IfcMerge is an independent implementation of that
+not collide, and lists of relationship members can merge as sets. IFC Three-Way Merge is an independent implementation of that
 method, written from those two documents alone. No code, tests or test files of ifcmerge were read or copied; the rules
 are written in our own words, the code is our own, and the corpus is made for this repository.
 
-What IfcMerge adds to the method:
+What IFC Three-Way Merge adds to the method:
 
 - **Two versions with one behaviour**: a dependency-free JavaScript library for browsers and Web Workers, and a Python
   package with a command line that works as a git merge driver. A cross-check runs both on the corpus and on random
@@ -96,7 +96,7 @@ important ones:
 - a class change that keeps the GlobalId is taken as the same object, and attributes that the schema declares as
   membership sets merge as sets.
 
-Where it is sound, IfcMerge follows ifcmerge's results: the renumbering, the order of merged sets, owner history
+Where it is sound, IFC Three-Way Merge follows ifcmerge's results: the renumbering, the order of merged sets, owner history
 resolved to the side that keeps its ids, references to deleted instances, and the output form. Its reports number
 attributes from 0 and show values as written in each file; the test runners map one report onto the other when they
 compare.
@@ -106,18 +106,18 @@ compare.
 | path | what |
 | --- | --- |
 | `docs/rules.md` | the merge rules, complete enough to implement from; section 12 has the decisions taken from ifcmerge's reference results, section 13 the interfaces |
-| `src/ifcmerge.js` | the JavaScript version: a classic script (no modules, no DOM) for browsers, Web Workers and Node's `vm`; one global `IfcMerge` with `parse`, `createParser`, `merge` and `serialize` |
-| `python/` | the Python version: the package `ifcmerge_py` (Python 3.10 or later, standard library only) with `parse`, `create_parser`, `merge` and `serialize`, and a command line |
+| `src/ifc3way.js` | the JavaScript version: a classic script (no modules, no DOM) for browsers, Web Workers and Node's `vm`; one global `Ifc3Way` with `parse`, `createParser`, `merge` and `serialize` |
+| `python/` | the Python version: the package `ifc3way` (Python 3.10 or later, standard library only) with `parse`, `create_parser`, `merge` and `serialize`, and a command line |
 | `corpus/` | 52 cases with `base.ifc`, `ours.ifc`, `theirs.ifc`, `case.json`, the expected result (`expected.ifc`, or `partial.ifc` for the partial output of a case that fails) and ifcmerge's reference result; see `corpus/README.md` |
 | `test/` | the test runners, the cross-check of the two versions, the corpus generator and the timing scripts |
-| `CHANGELOG.md` | each release: whether `src/ifcmerge.js` changed since the previous tag, its SHA-256 and what changed for a caller |
+| `CHANGELOG.md` | each release: whether `src/ifc3way.js` changed since the previous tag, its SHA-256 and what changed for a caller |
 | `LICENSE` | the GNU Affero General Public License v3.0; `python/LICENSE` is the same text for the package |
 | `tools/schema_tables.py` | writes the tables of set attributes and attribute names into both versions from buildingSMART's EXPRESS schemas, which are not in this repository (`docs/rules.md` 5.4, 9.1) |
 
 ## JavaScript
 
 ```js
-const r = IfcMerge.merge(baseBytes, oursBytes, theirsBytes, { renumber: 'ours' });  // Uint8Array or string in
+const r = Ifc3Way.merge(baseBytes, oursBytes, theirsBytes, { renumber: 'ours' });  // Uint8Array or string in
 // r.ok, r.text (the merged file, as base came in, or null on conflicts), r.conflicts, r.resolved, r.renumbered,
 // r.stats (with the encoding each input was read with, the output's edition and the strings written again)
 ```
@@ -125,15 +125,15 @@ const r = IfcMerge.merge(baseBytes, oursBytes, theirsBytes, { renumber: 'ours' }
 ## Python
 
 ```python
-import ifcmerge_py
+import ifc3way
 
-r = ifcmerge_py.merge(base, ours, theirs, renumber='ours')  # bytes or str in, the same kind out
+r = ifc3way.merge(base, ours, theirs, renumber='ours')  # bytes or str in, the same kind out
 # r['ok'], r['text'] (the merged file, or None on conflicts), r['conflicts'], r['resolved'], r['renumbered'],
 # r['stats']
 ```
 
 ```
-python -m ifcmerge_py base.ifc ours.ifc theirs.ifc merged.ifc [--report report.json] [--encoding ours=windows-1250]
+python -m ifc3way base.ifc ours.ifc theirs.ifc merged.ifc [--report report.json] [--encoding ours=windows-1250]
 ```
 
 The command exits with 0 when the files merged, 1 on conflicts (the merged file is then not written, unless
@@ -145,10 +145,10 @@ The package installs from a checkout with `pip install ./python`, or pinned to a
 repository:
 
 ```
-pip install "git+https://github.com/marwiss/IfcMerge@v0.4.1#subdirectory=python"
+pip install "git+https://github.com/marwiss/ifc-three-way-merge@v0.5.0#subdirectory=python"
 ```
 
-## Using IfcMerge with git
+## Using IFC Three-Way Merge with git
 
 Git's own line merge cannot merge IFC files, so the Python command line can stand in for it, in either of two ways.
 Both were tried with git 2.55 on Windows and gave the same file.
@@ -156,14 +156,14 @@ Both were tried with git 2.55 on Windows and gave the same file.
 **As a merge driver**, which runs by itself in `git merge` for every IFC file. In the repository's `.gitattributes`:
 
 ```
-*.ifc merge=ifcmerge -text
+*.ifc merge=ifc3way -text
 ```
 
 and in its configuration (git writes the result over `%A`, ours):
 
 ```
-git config merge.ifcmerge.name "IFC three-way merge"
-git config merge.ifcmerge.driver "python -m ifcmerge_py %O %A %B %A"
+git config merge.ifc3way.name "IFC three-way merge"
+git config merge.ifc3way.driver "python -m ifc3way %O %A %B %A"
 ```
 
 On conflicts the command exits with 1, git reports a conflict in the file and leaves ours in it, and the report (on
@@ -172,10 +172,10 @@ standard output, or with `--report FILE` in a file) lists every conflict.
 **As a merge tool**, run by hand after git has stopped on a conflict:
 
 ```
-git config --global mergetool.ifcmerge.cmd 'python -m ifcmerge_py "$BASE" "$LOCAL" "$REMOTE" "$MERGED"'
-git config --global mergetool.ifcmerge.trustExitCode true
+git config --global mergetool.ifc3way.cmd 'python -m ifc3way "$BASE" "$LOCAL" "$REMOTE" "$MERGED"'
+git config --global mergetool.ifc3way.trustExitCode true
 git merge main                    # stops on the IFC file
-git mergetool --tool=ifcmerge
+git mergetool --tool=ifc3way
 git commit
 ```
 
@@ -183,7 +183,7 @@ The side that keeps its ids is theirs (`%B`, `$REMOTE`, the branch merged in) by
 so that ids on the branch merged in stay as they are; `--renumber theirs` keeps ours instead. Owner history resolves
 to the side that keeps its ids. To merge main into a working branch, the default keeps main's ids; to merge a working
 branch into main, add `--renumber theirs` so that main's ids still stay (a second tool, for example
-`mergetool.ifcmerge-main.cmd` with `--renumber theirs`). In `git rebase` git swaps the roles: ours is the branch
+`mergetool.ifc3way-main.cmd` with `--renumber theirs`). In `git rebase` git swaps the roles: ours is the branch
 rebased onto, so `--renumber theirs` keeps that branch's ids. When git stops, `git merge --abort` undoes the merge.
 
 ## Tests
@@ -222,7 +222,7 @@ only its outputs (`reference.ifc` or `reference.txt` in each case folder) come i
 
 ## Licence
 
-IfcMerge is licensed under the GNU Affero General Public License v3.0 or later ([LICENSE](LICENSE)). The copyright
+IFC Three-Way Merge is licensed under the GNU Affero General Public License v3.0 or later ([LICENSE](LICENSE)). The copyright
 holder also lets [Dataspatium](https://github.com/marwiss/Dataspatium), the OpenCDE client that copies
-`src/ifcmerge.js`, use that copy under Dataspatium's own licence. The IFC schemas that the tables in both versions are
+`src/ifc3way.js`, use that copy under Dataspatium's own licence. The IFC schemas that the tables in both versions are
 generated from are buildingSMART's and are not part of this repository.

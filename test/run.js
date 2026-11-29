@@ -1,4 +1,4 @@
-// Runs every corpus case against src/ifcmerge.js, plus property checks. Node is only a local check: the library is a
+// Runs every corpus case against src/ifc3way.js, plus property checks. Node is only a local check: the library is a
 // classic browser script, and it is loaded here the way a page or worker would run it, as a script in its own context.
 // Run with: node test/run.js
 'use strict';
@@ -11,8 +11,8 @@ const CORPUS = path.join(ROOT, 'corpus');
 
 function load() {
   const ctx = vm.createContext({ performance });
-  vm.runInContext(fs.readFileSync(path.join(ROOT, 'src', 'ifcmerge.js'), 'utf8'), ctx, { filename: 'ifcmerge.js' });
-  return ctx.IfcMerge;
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'src', 'ifc3way.js'), 'utf8'), ctx, { filename: 'ifc3way.js' });
+  return ctx.Ifc3Way;
 }
 
 const M = load(), Lib = M;

@@ -1,13 +1,18 @@
 # Changelog
 
-Each release says first whether `src/ifcmerge.js` changed since the previous tag, with the file's SHA-256 at the tag
+Each release says first whether `src/ifc3way.js` (until 0.4.1 `src/ifcmerge.js`) changed since the previous tag, with the file's SHA-256 at the tag
 and what changed for a caller (new fields in the result, changed rules, fixes). A release that changes only the Python
 version, the corpus, the tests or the documentation says that the script is unchanged, so that a copy of the script
 can be kept without comparing files. The same text goes into the notes of the tag's release.
 
 ## Unreleased
 
-- `src/ifcmerge.js`: changed since 0.4.1.
+- `src/ifc3way.js`: changed since 0.4.1.
+- The project is named IFC Three-Way Merge, so that it is not taken for ifcmerge: the repository is
+  `marwiss/ifc-three-way-merge`, the script `src/ifc3way.js` with the global `Ifc3Way` (was `src/ifcmerge.js` and
+  `IfcMerge`), the Python distribution `ifc-three-way-merge` with the package `ifc3way` (`import ifc3way`,
+  `python -m ifc3way`; was `ifcmerge-py` and `ifcmerge_py`), and the error codes `IFC3WAY_PARSE`, `IFC3WAY_IO` and
+  `IFC3WAY_RANGE` (were `IFCMERGE_*`). The old names are gone.
 - Values are compared in their normalized form (both versions, `docs/rules.md` 1, 2.8, 5.2): strings decoded and in
   NFC, integers and references by value, reals by binary64 value. A side that only wrote strings or numbers in another
   form changes nothing, and both sides' equal changes in different forms are written in a fixed form.

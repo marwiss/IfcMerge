@@ -1,7 +1,7 @@
 // Timing and peak memory on a real model. The model is only read; ours and theirs are built from it in memory and are
 // never written to disk. Each run is a fresh Node process, so that its peak memory belongs to that run alone.
 //
-//   node test/bench-real.js <model.ifc> [--lib src/ifcmerge.js] [--scenario conflicts|clean] [--runs 3] [--heap 12000]
+//   node test/bench-real.js <model.ifc> [--lib src/ifc3way.js] [--scenario conflicts|clean] [--runs 3] [--heap 12000]
 //     [--chunks]   ask merge for the output as chunks (option chunks: true) instead of one string
 //
 // Edits, chosen with a fixed seed from the model itself:
@@ -23,7 +23,7 @@ const { spawnSync } = require('child_process');
 const args = process.argv.slice(2);
 const opt = (name, def) => { const i = args.indexOf('--' + name); return i >= 0 ? args[i + 1] : def; };
 const model = args[0];
-const lib = path.resolve(opt('lib', path.join(__dirname, '..', 'src', 'ifcmerge.js')));
+const lib = path.resolve(opt('lib', path.join(__dirname, '..', 'src', 'ifc3way.js')));
 const scenario = opt('scenario', 'conflicts');
 const chunked = args.includes('--chunks');
 
@@ -198,7 +198,7 @@ const mb = (b) => Math.round(b / 1048576);
 function child() {
   const ctx = vm.createContext({ performance });
   vm.runInContext(fs.readFileSync(lib, 'utf8'), ctx, { filename: path.basename(lib) });
-  const M = ctx.IfcMerge;
+  const M = ctx.Ifc3Way;
   const base = fs.readFileSync(model, 'utf8');
   const v = variants(base, scenario === 'conflicts');
   global.gc();

@@ -1,5 +1,5 @@
 """
-Writes the text tables into src/ifcmerge.js and python/ifcmerge_py/core.py: the byte tables of the single-byte
+Writes the text tables into src/ifc3way.js and python/ifc3way/core.py: the byte tables of the single-byte
 encodings with the class of each character, the alphabets that score them (docs/rules.md 2.6, 2.7, appendix A), and
 the data for Unicode Normalization Form C (docs/rules.md 2.8).
 
@@ -15,8 +15,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TARGETS = {
-    ROOT / 'src' / 'ifcmerge.js': ('  // BEGIN TEXT TABLES', '  // END TEXT TABLES', 'js'),
-    ROOT / 'python' / 'ifcmerge_py' / 'core.py': ('# BEGIN TEXT TABLES', '# END TEXT TABLES', 'py'),
+    ROOT / 'src' / 'ifc3way.js': ('  // BEGIN TEXT TABLES', '  // END TEXT TABLES', 'js'),
+    ROOT / 'python' / 'ifc3way' / 'core.py': ('# BEGIN TEXT TABLES', '# END TEXT TABLES', 'py'),
 }
 UNICODE = '16.0.0'
 

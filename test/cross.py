@@ -1,5 +1,5 @@
-# Cross-check of the two implementations: the same merges run with src/ifcmerge.js (through test/cross.js, in Node)
-# and with python/ifcmerge_py, and must give the same bytes, the same conflicts, the same resolved conflicts, the same
+# Cross-check of the two implementations: the same merges run with src/ifc3way.js (through test/cross.js, in Node)
+# and with python/ifc3way, and must give the same bytes, the same conflicts, the same resolved conflicts, the same
 # statistics and, for input that does not read, the same error.
 #
 #   python -I test/cross.py [--seed 1] [--count 400] [--keep]
@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CORPUS = ROOT / 'corpus'
 sys.path.insert(0, str(ROOT / 'python'))
 
-import ifcmerge_py as M  # noqa: E402
+import ifc3way as M  # noqa: E402
 
 OPTIONS = {'renumber': 'renumber', 'setMerge': 'set_merge', 'resolveOwnerHistory': 'resolve_owner_history',
            'partial': 'partial', 'idFloor': 'id_floor', 'encodings': 'encodings'}
@@ -461,7 +461,7 @@ def python_result(job):
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description='Cross-check of src/ifcmerge.js and python/ifcmerge_py.')
+    ap = argparse.ArgumentParser(description='Cross-check of src/ifc3way.js and python/ifc3way.')
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--count', type=int, default=400, help='the number of random cases')
     ap.add_argument('--keep', action='store_true', help='keep the files of the run and say where they are')

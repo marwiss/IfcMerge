@@ -8,7 +8,7 @@ COMMAND is split like a POSIX shell line, and {base}, {ours}, {theirs} and {out}
 folder, for example
 
     js='node test/merge-files.js {base} {ours} {theirs} {out}'
-    py='python -I -m ifcmerge_py {base} {ours} {theirs} {out}'
+    py='python -I -m ifc3way {base} {ours} {theirs} {out}'
 
 Every round runs every case once with every tool; the order of the tools turns by one each round, so that a slow
 neighbour on the machine does not always fall on the same tool. Standard output and standard error are discarded; the

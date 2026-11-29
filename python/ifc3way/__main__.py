@@ -1,7 +1,7 @@
 """
-The command line of IfcMerge for Python:
+The command line of IFC Three-Way Merge for Python:
 
-    python -m ifcmerge_py [options] base.ifc ours.ifc theirs.ifc merged.ifc
+    python -m ifc3way [options] base.ifc ours.ifc theirs.ifc merged.ifc
 
 Exit code 0: merged, and merged.ifc is written. Exit code 1: conflicts; merged.ifc is left alone (with --partial it is
 written with every conflict resolved to base). Exit code 2: an input does not read, or the command is used wrongly.
@@ -28,7 +28,7 @@ EXIT_MERGED, EXIT_CONFLICTS, EXIT_ERROR = 0, 1, 2
 
 
 def _arguments(argv):
-    p = argparse.ArgumentParser(prog='python -m ifcmerge_py', description='Three-way merge of IFC STEP files.',
+    p = argparse.ArgumentParser(prog='python -m ifc3way', description='Three-way merge of IFC STEP files.',
                                 epilog='Exit code 0: merged; 1: conflicts; 2: invalid input or usage.')
     p.add_argument('base', help='the common ancestor')
     p.add_argument('ours', help='one descendant; its added entities get new ids when both sides added entities')
@@ -84,11 +84,11 @@ def _emit(report: dict, target) -> None:
 
 
 def _fail(args, code: str, message: str, input_=None, line=None) -> int:
-    print(f'ifcmerge_py: {message}', file=sys.stderr)
+    print(f'ifc3way: {message}', file=sys.stderr)
     try:
         _emit({'ok': False, 'error': {'code': code, 'input': input_, 'line': line, 'message': message}}, args.report)
     except OSError as e:
-        print(f'ifcmerge_py: cannot write the report: {e}', file=sys.stderr)
+        print(f'ifc3way: cannot write the report: {e}', file=sys.stderr)
     return EXIT_ERROR
 
 
@@ -100,7 +100,7 @@ def main(argv=None) -> int:
             with open(getattr(args, name), 'rb') as f:
                 text = f.read()
         except OSError as e:
-            return _fail(args, 'IFCMERGE_IO', f'{name}: cannot read {getattr(args, name)}: {e.strerror or e}', name)
+            return _fail(args, 'IFC3WAY_IO', f'{name}: cannot read {getattr(args, name)}: {e.strerror or e}', name)
         try:
             model = parse_input(text, name, args.encodings.get(name))  # each text is let go once it is read
             models.append(share_statements(model, models[0]) if models else model)
@@ -112,7 +112,7 @@ def main(argv=None) -> int:
                   resolve_owner_history=not args.no_resolve_owner_history, partial=args.partial,
                   id_floor=args.id_floor)
     except ValueError as e:  # new ids beyond the largest id (rules 4.2)
-        return _fail(args, 'IFCMERGE_RANGE', str(e))
+        return _fail(args, 'IFC3WAY_RANGE', str(e))
     del models
     try:
         if r['text'] is not None:
@@ -120,7 +120,7 @@ def main(argv=None) -> int:
         _emit({'ok': r['ok'], 'conflicts': r['conflicts'], 'resolved': r['resolved'], 'renumbered': r['renumbered'],
                'stats': r['stats'], 'version': VERSION}, args.report)
     except OSError as e:
-        return _fail(args, 'IFCMERGE_IO', f'cannot write {e.filename or args.merged}: {e.strerror or e}')
+        return _fail(args, 'IFC3WAY_IO', f'cannot write {e.filename or args.merged}: {e.strerror or e}')
     return EXIT_MERGED if r['ok'] else EXIT_CONFLICTS
 
 
