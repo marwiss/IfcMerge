@@ -884,9 +884,7 @@ const IFCMERGE = {
 // Cases without a reference result from ifcmerge, and why.
 const NO_REFERENCE = {
   '22-id-floor': 'ifcmerge has no id floor, so it cannot be run on this case as it is meant.',
-  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.',
-  '43-partly-renumbered': 'The reference result is not yet made.',
-  '44-ids-swapped-without-globalid': 'The reference result is not yet made.'
+  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.'
 };
 
 fs.mkdirSync(OUT, { recursive: true });

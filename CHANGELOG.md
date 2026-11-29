@@ -17,7 +17,7 @@ can be kept without comparing files. The same text goes into the notes of the ta
 - Rules 3 and 9.5 state a limit of the method: a side that swaps or gives out again the ids of records without a
   GlobalId is read as an edit (behaviour unchanged).
 - The corpus has 44 cases (new: 43, a side with some elements written anew at other ids, and 44, ids swapped between
-  records without a GlobalId).
+  records without a GlobalId, both with ifcmerge's reference results, which agree).
 - Tests: the cross-check also uses ids near the 15-digit limit, an id floor near it, and ids past it in damaged files.
 
 ## 0.4.0 (2026-11-29)

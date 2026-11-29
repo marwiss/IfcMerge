@@ -5,7 +5,6 @@
   "conflicts": [],
   "renumbered": [],
   "ifcmerge": {
-    "agrees": null,
-    "reason": "The reference result is not yet made."
+    "agrees": true
   }
 }
