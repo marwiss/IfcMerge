@@ -1,0 +1,25 @@
+{
+  "name": "42-replaced-with-same-globalid",
+  "description": "Ours renames wall 2 (#49); theirs deletes it and adds a new wall #77 with the same GlobalId on the same placement and shape, as a tool that writes an element anew. Deleted on one side and changed on the other is a conflict, and a record in conflict is not in the result, so the new wall makes no duplicate GlobalId conflict. A caller that keeps ours' wall 2 must check its GlobalId against the additions (rules 9.6).",
+  "expected": "conflict",
+  "conflicts": [
+    {
+      "kind": "delete-modify",
+      "section": "data",
+      "id": 49,
+      "entity": "IFCWALL",
+      "attribute": null,
+      "attributeName": null,
+      "ref": null,
+      "base": "IFCWALL('1MergeCorpusGuid000009',#5,'Wall 2',$,$,#42,#48,$,.STANDARD.)",
+      "ours": "IFCWALL('1MergeCorpusGuid000009',#5,'Wall 2b',$,$,#42,#48,$,.STANDARD.)",
+      "theirs": null,
+      "deletedBy": "theirs"
+    }
+  ],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "Not yet run with ifcmerge."
+  }
+}

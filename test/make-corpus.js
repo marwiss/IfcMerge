@@ -802,6 +802,23 @@ add({
   }
 });
 
+add({
+  name: '42-replaced-with-same-globalid',
+  description: 'Ours renames wall 2 (#49); theirs deletes it and adds a new wall #77 with the same GlobalId on the same placement and shape, as a tool that writes an element anew. Deleted on one side and changed on the other is a conflict, and a record in conflict is not in the result, so the new wall makes no duplicate GlobalId conflict. A caller that keeps ours\' wall 2 must check its GlobalId against the additions (rules 9.6).',
+  build(base) {
+    const ours = clone(base), theirs = clone(base);
+    setAttr(ours, 49, 2, "'Wall 2b'");
+    del(theirs, 49);
+    theirs.e.set(77, `IFCWALL('${guid(9)}',#5,'Wall 2 new',$,$,#42,#48,$,.STANDARD.)`);
+    setAttr(theirs, 60, 4, '(#39,#59,#77)');
+    // Partial: wall 2 goes back to base, next to theirs' new wall with the same GlobalId (rules 9.3).
+    const part = clone(theirs);
+    part.e.set(49, base.e.get(49));
+    return { ours, theirs, partial: part,
+      conflicts: [conflict('delete-modify', 49, 'IFCWALL', null, base.e.get(49), ours.e.get(49), null)] };
+  }
+});
+
 // What ifcmerge does with each case, as its reference results show (corpus/README.md), and why we differ where we do.
 const IFCMERGE = {
   '09-renumber-references': 'ifcmerge also rewrites #77 inside a string (\'Next to #77\' becomes \'Next to #86\'). Strings are data and are never rewritten (rules 4.3).',
@@ -826,7 +843,7 @@ const IFCMERGE = {
 const NO_REFERENCE = {
   '22-id-floor': 'ifcmerge has no id floor, so it cannot be run on this case as it is meant.',
   '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.',
-  '41-duplicate-globalid-in-base': 'Not yet run with ifcmerge.'
+  '42-replaced-with-same-globalid': 'Not yet run with ifcmerge.'
 };
 
 fs.mkdirSync(OUT, { recursive: true });

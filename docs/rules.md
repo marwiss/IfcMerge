@@ -402,7 +402,10 @@ records. Records that both files hold, records merged from both sides, and two r
 alone: such a duplicate was already in an input, not made by the merge. So is a record that a side changed and that
 began with the same GlobalId in base: the other side kept that record, so its own file already held both (corpus case
 41). A changed record keeps base's GlobalId (5.1), so of the changed records only one that had none in base can take
-part in this conflict.
+part in this conflict. A record in conflict is not in the result and takes no part either: when one side changes a
+record and the other deletes it and adds a new one with the same GlobalId, the conflict is `delete-modify` alone
+(corpus case 42), and a caller that resolves it by keeping the changed record checks its GlobalId against the
+additions.
 
 ## 10. Output
 
