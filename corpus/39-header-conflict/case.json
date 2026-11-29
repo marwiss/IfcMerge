@@ -19,6 +19,7 @@
   ],
   "renumbered": [],
   "ifcmerge": {
-    "agrees": true
+    "agrees": false,
+    "reason": "ifcmerge merges and writes base's header, as in case 11, so both sides' view definitions are dropped without a word. Two different changes to one header attribute are a conflict (rules 8)."
   }
 }

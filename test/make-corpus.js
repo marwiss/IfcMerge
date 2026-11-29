@@ -755,7 +755,8 @@ const IFCMERGE = {
   '33-globalid-change': 'ifcmerge merges and takes ours\' new GlobalId for wall 2. A GlobalId changed on one side reads as another instance on the same id: a conflict on the entity (rules 5.1).',
   '34-duplicate-globalid': 'ifcmerge merges and writes both walls with the same GlobalId, which is not valid IFC. Two records from different sides with one GlobalId are a conflict (rules 9.6).',
   '35-nests-ifc2x3': 'ifcmerge fails on the members of the nesting relationship. In IFC2X3 IfcRelNests.RelatedObjects is a SET, a membership set, so the two additions merge (rules 5.4).',
-  '37-complex-quantity': 'ifcmerge fails on the quantities of the physical complex quantity. HasQuantities is a membership set in the schema, so the two additions merge (rules 5.4).'
+  '37-complex-quantity': 'ifcmerge fails on the quantities of the physical complex quantity. HasQuantities is a membership set in the schema, so the two additions merge (rules 5.4).',
+  '39-header-conflict': 'ifcmerge merges and writes base\'s header, as in case 11, so both sides\' view definitions are dropped without a word. Two different changes to one header attribute are a conflict (rules 8).'
 };
 // Cases without a reference result from ifcmerge, and why.
 const NO_REFERENCE = {
