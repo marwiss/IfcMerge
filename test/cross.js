@@ -3,7 +3,8 @@
 //
 //   node test/cross.js <jobs.json> <outdir>
 //
-// jobs.json: [{name, base, ours, theirs, options}] with paths to the three files and the options of IfcMerge.merge.
+// jobs.json: [{name, base, ours, theirs, options}] with paths to the three files, read as bytes, and the options of
+// IfcMerge.merge.
 // Written to outdir: <index>.js.ifc with the merged text where there is one, and results.json with, per job,
 // {ok, text (whether a text was written), conflicts, resolved, renumbered, stats without the timings} or {error}.
 'use strict';
@@ -23,10 +24,10 @@ const M = ctx.IfcMerge;
 
 const jobs = JSON.parse(fs.readFileSync(jobsFile, 'utf8'));
 const results = jobs.map((job, i) => {
-  const read = (f) => fs.readFileSync(f, 'utf8');
+  const read = (f) => fs.readFileSync(f);
   try {
     const r = M.merge(read(job.base), read(job.ours), read(job.theirs), job.options || {});
-    if (r.text !== null) fs.writeFileSync(path.join(outDir, i + '.js.ifc'), r.text, 'utf8');
+    if (r.text !== null) fs.writeFileSync(path.join(outDir, i + '.js.ifc'), r.text);
     const stats = Object.assign({}, r.stats);
     delete stats.ms;
     return { ok: r.ok, text: r.text !== null, conflicts: r.conflicts, resolved: r.resolved, renumbered: r.renumbered,

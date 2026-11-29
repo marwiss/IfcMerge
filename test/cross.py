@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -31,7 +32,7 @@ sys.path.insert(0, str(ROOT / 'python'))
 import ifcmerge_py as M  # noqa: E402
 
 OPTIONS = {'renumber': 'renumber', 'setMerge': 'set_merge', 'resolveOwnerHistory': 'resolve_owner_history',
-           'partial': 'partial', 'idFloor': 'id_floor'}
+           'partial': 'partial', 'idFloor': 'id_floor', 'encodings': 'encodings'}
 
 # ---------------------------------------------------------------------------------------------------- records
 
@@ -78,7 +79,9 @@ def map_refs(rec: str, f) -> str:
 # ---------------------------------------------------------------------------------------------------- generator
 
 STRINGS = ["'Wall'", "''", "'a''b'", "'x;y'", "'#12 is no reference'", "'/* no comment */'", "'tab\there'",
-           "'åäö €'", "'\\X2\\00E4\\X0\\'", "'emoji \U0001F600'", "'a,b(c)d'", "'two  spaces'", "'it''s'"]
+           "'åäö €'", "'\\X2\\00E4\\X0\\'", "'emoji \U0001F600'", "'a,b(c)d'", "'two  spaces'", "'it''s'",
+           "'Förråd väg'", "'Příčka stěny'", "'Ściana żółta'", "'Стена дома'", "'Τοίχος'", "'a\\\\b C:\\temp'",
+           "'\\S\\d \\PB\\\\S\\9'", "'\\X\\C5ngstr\\X\\F6m'", "'\\X4\\0001F600\\X0\\'", "'e\u0301t\u00e9'"]
 VALUES = ['$', '*', '.T.', '.NOTDEFINED.', '0.', '12.5', '-3.E-2', '42', "IFCLABEL('x')", 'IFCBOOLEAN(.F.)',
           '(1.,2.,3.)', '((0.,0.),(1.,1.))', '()', '"0A1"', '#123456789012345678901']  # last: names no instance
 TYPES = ['IFCWALL', 'IFCPROPERTYSINGLEVALUE', 'IFCPROPERTYSET', 'IFCRELDEFINESBYPROPERTIES', 'IFCRELAGGREGATES',
@@ -215,6 +218,73 @@ def apply_edit(model, e) -> None:
     ents[e[1]] = join_attrs(type_, attrs)
 
 
+_RAW_STRING = re.compile(r"'(?:[^'\\]|'')*'")
+_REAL_TOKEN = re.compile(r"(?<![A-Za-z0-9_.#'])([+-]?)([0-9]+)\.([0-9]*)(E[+-]?[0-9]+)?(?![0-9A-Za-z_.])")
+_INT_TOKEN = re.compile(r"(?<=[(,])([0-9]+)(?=[,)])")
+
+
+def other_string(s: str, rng) -> str:
+    """A string without backslash sequences, written with some of its characters in another form (rules 2.8)."""
+    out = []
+    body = s[1:-1]
+    if rng.random() < 0.3:
+        body = unicodedata.normalize('NFD', body)
+    for ch in body:
+        cp = ord(ch)
+        k = rng.random()
+        if cp < 0x80 or k < 0.3:
+            out.append(ch)
+        elif k < 0.55 and cp <= 0xffff:
+            out.append('\\X2\\%04X\\X0\\' % cp)
+        elif k < 0.7 and cp > 0xffff:
+            out.append('\\X4\\%08X\\X0\\' % cp)
+        elif k < 0.85 and cp <= 0xff:
+            out.append('\\X\\%02X' % cp)
+        elif 0xa0 <= cp <= 0xfe:
+            out.append('\\S\\' + chr(cp - 128))
+        else:
+            out.append(ch)
+    return "'" + ''.join(out) + "'"
+
+
+def other_real(m, rng) -> str:
+    """A real written in another form with the same value: 1. as 1.0, 1.E0, 01. or 0.1E1."""
+    sign, whole, frac, exp = m.groups()
+    k = rng.random()
+    if k < 0.3:
+        return f'{sign}{whole}.{frac}0{exp or ""}'
+    if k < 0.55 and not exp:
+        return f'{sign}{whole}.{frac}E0'
+    if k < 0.75:
+        return f'{sign}0{whole}.{frac}{exp or ""}'
+    e = int(exp[1:]) if exp else 0
+    return f'{sign}0.{whole}{frac}E{e + len(whole)}'
+
+
+def reform(rec: str, rng) -> str:
+    """The record with some strings, reals, integers and references written in other forms with the same values."""
+    parts = []
+    last = 0
+    for m in _RAW_STRING.finditer(rec):
+        parts.append(('x', rec[last:m.start()]))
+        parts.append(('s', m.group(0)))
+        last = m.end()
+    parts.append(('x', rec[last:]))
+    out = []
+    for kind, text in parts:
+        if kind == 's':
+            out.append(other_string(text, rng) if rng.random() < 0.5 else text)
+            continue
+        text = _REAL_TOKEN.sub(lambda m: other_real(m, rng) if rng.random() < 0.4 else m.group(0), text)
+        text = _INT_TOKEN.sub(lambda m: '0' + m.group(1) if rng.random() < 0.2 else m.group(1), text)
+        text = re.sub(r'#([0-9]+)', lambda m: '#00' + m.group(1) if rng.random() < 0.1 else m.group(0), text)
+        out.append(text)
+    return ''.join(out)
+
+
+LEVELS = ["'2;1'", "'2;1'", "'3;1'", "'4;1'", "'4;2'", "'x'"]
+
+
 def write_step(model, rng, style) -> str:
     """The model as STEP text in the given style: line break, order, and whitespace and comments in some statements."""
     eol = style['eol']
@@ -234,11 +304,18 @@ def write_step(model, rng, style) -> str:
     if style['shuffle']:
         rng.shuffle(ids)
     parts = ['ISO-10303-21;' + eol, 'HEADER;' + eol]
-    parts += [dress(h + ';') + eol for h in model['header']]
+    header = model['header']
+    if style.get('level'):  # another implementation level (rules 10.2)
+        header = [re.sub(r",'[^']*'\)$", ',' + style['level'] + ')', h) if h.upper().startswith('FILE_DESCRIPTION(') else h
+                  for h in header]
+    parts += [dress(h + ';') + eol for h in header]
     parts += ['ENDSEC;' + eol, style.get('data', 'DATA;') + eol]
     for id_ in ids:
         name = '#%04d' % id_ if style['zeros'] and rng.random() < 0.05 else '#%d' % id_
-        parts.append(dress(name + '=' + model['entities'][id_] + ';'))
+        rec = model['entities'][id_]
+        if style.get('forms') and rng.random() < 0.3:
+            rec = reform(rec, rng)
+        parts.append(dress(name + '=' + rec + ';'))
         parts.append(' ' if style['dirty'] and rng.random() < 0.1 else eol)
     parts += [eol + 'ENDSEC;' + eol, 'END-ISO-10303-21;' + eol]
     return ''.join(parts)
@@ -332,11 +409,27 @@ def random_case(rng, bases):
         sides.append(side)
     style = lambda: {'eol': rng.choice(['\n', '\n', '\r\n']), 'dirty': rng.random() < 0.3, 'shuffle': rng.random() < 0.25,
                      'zeros': rng.random() < 0.15,
-                     'data': rng.choice(['DATA;'] * 8 + ["DATA(('a'),('IFC4'));", "DATA (('b'), ('IFC4')) ;"])}
+                     'data': rng.choice(['DATA;'] * 8 + ["DATA(('a'),('IFC4'));", "DATA (('b'), ('IFC4')) ;"]),
+                     'forms': rng.random() < 0.3, 'level': rng.choice(LEVELS) if rng.random() < 0.15 else None}
     texts = [write_step(m, rng, style()) for m in (model, sides[0], sides[1])]
+    # Some files in a single-byte encoding, where their text fits it (rules 2.6), and sometimes with it given.
+    given = {}
+    for i, key in enumerate(('base', 'ours', 'theirs')):
+        k = rng.random()
+        name = 'cp1252' if k < 0.1 else 'cp1250' if k < 0.14 else 'cp1251' if k < 0.17 else None
+        if name is None:
+            texts[i] = texts[i].encode('utf-8')
+            continue
+        try:
+            texts[i] = texts[i].encode(name)
+        except UnicodeEncodeError:
+            texts[i] = texts[i].encode('utf-8')
+            continue
+        if rng.random() < 0.3:
+            given[key] = {'cp1252': 'windows-1252', 'cp1250': 'windows-1250', 'cp1251': 'windows-1251'}[name]
     if rng.random() < 0.06:
         i = rng.randrange(3)
-        texts[i] = damage(texts[i], rng, '\n')
+        texts[i] = damage(texts[i].decode('latin-1'), rng, '\n').encode('latin-1')
     options = {}
     if rng.random() < 0.3:
         options['renumber'] = 'theirs'
@@ -348,6 +441,8 @@ def random_case(rng, bases):
         options['resolveOwnerHistory'] = False
     if rng.random() < 0.2:
         options['idFloor'] = rng.choice([0, 1, top - 1, top + 2, top + 1000, 10 ** 12, 10 ** 15 - 10 ** 6])
+    if given:
+        options['encodings'] = given
     return texts, options
 
 
@@ -396,7 +491,7 @@ def main() -> int:
             paths = {}
             for key, text in zip(('base', 'ours', 'theirs'), texts):
                 paths[key] = str(tmp / f'r{n}.{key}.ifc')
-                Path(paths[key]).write_bytes(text.encode('utf-8'))
+                Path(paths[key]).write_bytes(text)
             jobs.append({'name': f'random {n} (seed {args.seed}) ' + json.dumps(options), **paths, 'options': options})
         (tmp / 'jobs.json').write_text(json.dumps(jobs), 'utf-8')
         p = subprocess.run([node, str(ROOT / 'test' / 'cross.js'), str(tmp / 'jobs.json'), str(tmp)],
@@ -406,7 +501,7 @@ def main() -> int:
             return 2
         js = json.loads((tmp / 'results.json').read_text('utf-8'))
         failures = named = kept = 0
-        kinds, both = {}, 0
+        kinds, both, encodings, reencoded, edited = {}, 0, {}, 0, 0
         seen = {'merged': 0, 'conflicts': 0, 'partial': 0, 'error': 0, 'renumbered': 0, 'resolved': 0, 'setMerges': 0}
         for i, job in enumerate(jobs):
             py, text = python_result(job)
@@ -435,12 +530,19 @@ def main() -> int:
                 both += c['deletedBy'] == 'both'
             for k in ('renumbered', 'resolved', 'setMerges'):
                 seen[k] += 1 if py['stats'][k] else 0
+            for e in py['stats']['encodings'].values():
+                key = e['encoding'] + ('' if e['certain'] else ' scored') + (' mixed' if e['mixed'] else '')
+                encodings[key] = encodings.get(key, 0) + 1
+            reencoded += 1 if py['stats']['reencoded'] else 0
+            edited += 1 if py['stats']['edition'] not in (None, '2;1') else 0
         print(f'{len(jobs)} merges ({corpus_jobs} from the corpus, {args.count} random with seed {args.seed}): '
               f'{seen["merged"]} merged, {seen["conflicts"]} failed on conflicts, {seen["partial"]} partial, '
               f'{seen["error"]} did not read; {seen["renumbered"]} renumbered, {seen["setMerges"]} merged sets, '
               f'{seen["resolved"]} resolved owner histories')
         print('conflicts by kind: ' + ', '.join(f'{k} {n}' for k, n in sorted(kinds.items()))
               + f'; {named} with an attribute name, {kept} with duplicateIfKept, {both} deleted by both')
+        print('inputs by encoding: ' + ', '.join(f'{k} {n}' for k, n in sorted(encodings.items()))
+              + f'; {reencoded} merges with strings written as \\X2\\, {edited} of another edition than 2;1')
         print(f'{failures} differences between JavaScript and Python')
         if failures and not args.keep:
             print('run again with --keep to inspect the files')
