@@ -7,7 +7,9 @@ can be kept without comparing files. The same text goes into the notes of the ta
 
 ## Unreleased
 
-- `src/ifcmerge.js`: unchanged since 0.4.1.
+- `src/ifcmerge.js`: changed since 0.4.1.
+- Tables for 0.5.0 (`tools/text_tables.py`): the single-byte encodings with the class of each character, the
+  alphabets that score them, and the data of Unicode NFC (Unicode 16.0, under the Unicode License v3). Not used yet.
 
 ## 0.4.1 (2026-11-29)
 
