@@ -22,7 +22,7 @@ import os
 import sys
 import tempfile
 
-from .core import ENCODING_NAMES, MAX_ID, VERSION, ParseError, merge, parse_input, share_statements
+from .core import ENCODING_NAMES, MAX_ID, VERSION, IdRangeError, ParseError, merge, parse_input, share_statements
 
 EXIT_MERGED, EXIT_CONFLICTS, EXIT_ERROR = 0, 1, 2
 
@@ -117,8 +117,8 @@ def main(argv=None) -> int:
         r = merge(*models, renumber=args.renumber, set_merge=not args.no_set_merge,
                   resolve_owner_history=not args.no_resolve_owner_history, partial=args.partial,
                   id_floor=args.id_floor, edition=args.edition, strings=args.strings)
-    except ValueError as e:  # new ids beyond the largest id (rules 4.2)
-        return _fail(args, 'IFC3WAY_RANGE', str(e))
+    except IdRangeError as e:  # new ids beyond the largest id (rules 4.2)
+        return _fail(args, e.code, str(e))
     del models
     try:
         if r['text'] is not None:

@@ -23,6 +23,9 @@ can be kept without comparing files. The same text goes into the notes of the ta
 - New options (10.2, 10.3): `edition` (`lowest` by default, or `latest`, edition 3) and `strings` (`keep` by
   default, `escapedutf8` to write every string again with escapes, or `rawutf8` to write them with raw characters in
   UTF-8, which gives edition 3). Other values throw a `RangeError` (a `ValueError` in Python).
+- An id beyond the range (in a hand-built model, the id floor, new ids) carries the code `IFC3WAY_RANGE`: the
+  `RangeError` gets `code`, and Python raises `IdRangeError`, a `ValueError`, so that it can be told from an
+  unknown option value.
 - New in `stats`: `encodings`, `edition` and `reencoded`.
 - The command line takes `--encoding INPUT=NAME`, `--edition` and `--strings` (Python).
 - The corpus has 55 cases (new: 45 to 52, escape forms, Windows-1252, NFC and NFD, number forms, the lowest

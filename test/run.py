@@ -480,20 +480,20 @@ def parser_checks():
     near = M.merge(lb, lo, lt, id_floor=big - 9)
     check('new ids up to 15 digits', near['ok'] and near['text'].find(f'#{big - 8}=IFCB($);') > 0, near['text'])
     over = raised(lambda: M.merge(lb, lo, lt, id_floor=big))
-    check('new ids past 15 digits', isinstance(over, ValueError)
+    check('new ids past 15 digits', isinstance(over, M.IdRangeError) and over.code == 'IFC3WAY_RANGE'
           and 'New ids would have more than 15 digits' in str(over), repr(over))
     floor = raised(lambda: M.merge(lb, lo, lt, id_floor=big + 1))
-    check('id floor past 15 digits', isinstance(floor, ValueError)
+    check('id floor past 15 digits', isinstance(floor, M.IdRangeError)
           and 'id_floor must be at most 999999999999999' in str(floor), repr(floor))
     hand_big = raised(lambda: M.merge({'header': M.parse(lb).header, 'entities': {2 ** 70: 'IFCA()'}}, lb, lb))
-    check('hand-built id past 15 digits', isinstance(hand_big, ValueError) and not isinstance(hand_big, M.ParseError),
+    check('hand-built id past 15 digits', isinstance(hand_big, M.IdRangeError) and not isinstance(hand_big, M.ParseError),
           repr(hand_big))
     # Unknown values of the options edition and strings (rules 13).
     bad_edition = raised(lambda: M.merge(lb, lo, lt, edition='newest'))
-    check('unknown edition', isinstance(bad_edition, ValueError) and 'Unknown edition newest' in str(bad_edition),
+    check('unknown edition', isinstance(bad_edition, ValueError) and not isinstance(bad_edition, M.IdRangeError) and 'Unknown edition newest' in str(bad_edition),
           repr(bad_edition))
     bad_strings = raised(lambda: M.merge(lb, lo, lt, strings='raw'))
-    check('unknown strings', isinstance(bad_strings, ValueError) and 'Unknown strings raw' in str(bad_strings),
+    check('unknown strings', isinstance(bad_strings, ValueError) and not isinstance(bad_strings, M.IdRangeError) and 'Unknown strings raw' in str(bad_strings),
           repr(bad_strings))
     with tempfile.TemporaryDirectory() as tmp:
         names = []

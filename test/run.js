@@ -350,16 +350,16 @@ function parserChecks() {
   const near = M.merge(lb, lo, lt, { idFloor: big - 9 });
   check('new ids up to 15 digits', near.ok && near.text.indexOf('#' + (big - 8) + '=IFCB($);') > 0, near.text);
   const over = raised(() => M.merge(lb, lo, lt, { idFloor: big }));
-  check('new ids past 15 digits', over !== null && over.name === 'RangeError' && /New ids would have more than 15 digits/.test(over.message), String(over));
+  check('new ids past 15 digits', over !== null && over.name === 'RangeError' && over.code === 'IFC3WAY_RANGE' && /New ids would have more than 15 digits/.test(over.message), String(over));
   const floor = raised(() => M.merge(lb, lo, lt, { idFloor: big + 1 }));
-  check('id floor past 15 digits', floor !== null && floor.name === 'RangeError' && /idFloor must be at most 999999999999999/.test(floor.message), String(floor));
+  check('id floor past 15 digits', floor !== null && floor.name === 'RangeError' && floor.code === 'IFC3WAY_RANGE' && /idFloor must be at most 999999999999999/.test(floor.message), String(floor));
   const handBig = raised(() => M.merge({ header: M.parse(lb).header, entities: new Map([[2 ** 60, 'IFCA()']]) }, lb, lb));
-  check('hand-built id past 15 digits', handBig !== null && handBig.name === 'RangeError', String(handBig));
+  check('hand-built id past 15 digits', handBig !== null && handBig.name === 'RangeError' && handBig.code === 'IFC3WAY_RANGE', String(handBig));
   // Unknown values of the options edition and strings (rules 13).
   const badEdition = raised(() => M.merge(lb, lo, lt, { edition: 'newest' }));
-  check('unknown edition', badEdition !== null && badEdition.name === 'RangeError' && /Unknown edition newest/.test(badEdition.message), String(badEdition));
+  check('unknown edition', badEdition !== null && badEdition.name === 'RangeError' && badEdition.code === undefined && /Unknown edition newest/.test(badEdition.message), String(badEdition));
   const badStrings = raised(() => M.merge(lb, lo, lt, { strings: 'raw' }));
-  check('unknown strings', badStrings !== null && badStrings.name === 'RangeError' && /Unknown strings raw/.test(badStrings.message), String(badStrings));
+  check('unknown strings', badStrings !== null && badStrings.name === 'RangeError' && badStrings.code === undefined && /Unknown strings raw/.test(badStrings.message), String(badStrings));
 
   // A hand-built model with a Map of records is accepted.
   const hand = { header: M.parse(sb).header, entities: new Map([[2, 'IFCB()'], [1, 'IFCA(#2)']]), dataParams: '', eol: '\n' };

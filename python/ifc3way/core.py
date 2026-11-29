@@ -49,6 +49,12 @@ class ParseError(ValueError):
         self.input = None
 
 
+class IdRangeError(ValueError):
+    """An id beyond the range of rules 2.5 and 4.2: in a hand-built model, the id floor, or new ids."""
+
+    code = 'IFC3WAY_RANGE'
+
+
 def string_end(text: bytes, i: int, n: int) -> int:
     """Index of the apostrophe that closes the string opened at i, or -1 when the text ends first (rules 2.3).
 
@@ -230,7 +236,7 @@ def from_map(m: dict) -> Model:
     """A model from a hand-built {'header': [...], 'entities': {id: record}} dict (str or bytes)."""
     enc = lambda v: v.encode('utf-8') if isinstance(v, str) else v
     if not all(isinstance(i, int) and 0 <= i <= MAX_ID for i in m['entities']):
-        raise ValueError(f'Entity ids must be whole numbers from 0 to {MAX_ID}')
+        raise IdRangeError(f'Entity ids must be whole numbers from 0 to {MAX_ID}')
     ids = array('q', m['entities'].keys())
     stmts = [b'#%d=%s;' % (i, enc(r)) for i, r in m['entities'].items()]
     model = Model([enc(h) for h in m['header']], enc(m.get('data_params', b'')), enc(m.get('eol', b'\n')), stmts, ids, True)
@@ -3049,7 +3055,7 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
     [old id, new id], in ascending order.
     """
     if id_floor > MAX_ID:
-        raise ValueError(f'id_floor must be at most {MAX_ID}')
+        raise IdRangeError(f'id_floor must be at most {MAX_ID}')
     if edition not in ('lowest', 'latest'):
         raise ValueError(f'Unknown edition {edition}')
     if strings not in ('keep', 'escapedutf8', 'rawutf8'):
@@ -3244,7 +3250,7 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
         moving = sorted(SR.ids[j] for j in added_r if collision or index_of(SK, SR.ids[j]) < 0)
         nxt = max(B.max_id, SK.max_id, int(id_floor), guard_floor) + 1
         if nxt - 1 + len(moving) > MAX_ID:
-            raise ValueError('New ids would have more than 15 digits')
+            raise IdRangeError('New ids would have more than 15 digits')
         for id_ in moving:
             map_[id_] = nxt
             nxt += 1

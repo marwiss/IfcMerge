@@ -619,7 +619,7 @@ compares conflicts.
   `{header, entities: Map}`)
   and returns `{ok, text, conflicts, resolved, renumbered, stats}`. In a hand-built model the ids are whole numbers
   from 0 to the largest id of 2.5; other ids, an `idFloor` above that id, and new ids that would pass it (4.2) throw a
-  `RangeError`. Options: `renumber` (`"ours"` default, or
+  `RangeError` with `code` `IFC3WAY_RANGE`. Options: `renumber` (`"ours"` default, or
   `"theirs"`), `setMerge` (default true), `resolveOwnerHistory` (default true), `partial` (default false), `idFloor`
   (default 0, see 4.2), `edition` (`"lowest"` default, or `"latest"`, see 10.2), `strings` (`"keep"` default,
   `"escapedutf8"` or `"rawutf8"`, see 10.3; another value of either throws a `RangeError`), `encodings` (default none: an object whose keys `base`, `ours` and `theirs` name the encoding
@@ -649,8 +649,10 @@ errors (`test/cross.py` checks that):
   takes `encodings` as a dict with the same keys and names. There is no `chunks` option, and `create_parser` reads when `end()` is called.
 - A file that does not read raises `ParseError`, with `line`, and in `merge` with `input` (`base`, `ours` or `theirs`).
   Where JavaScript throws a `RangeError` (ids in a hand-built model, the id floor, new ids, an unknown encoding,
-  edition or strings), Python raises a
-  `ValueError` that is not a `ParseError`.
+  edition or strings), Python raises a `ValueError` that is not a `ParseError`; for the ids, the id floor and new ids
+  it is an `IdRangeError` with `code` `IFC3WAY_RANGE`, as the JavaScript's `RangeError` has then, so that a caller can
+  tell an id beyond the range, which comes from the files, from an unknown option value, which comes from the
+  caller.
 - `python -m ifc3way base.ifc ours.ifc theirs.ifc merged.ifc` merges files. Options: `--renumber ours|theirs`,
   `--no-set-merge`, `--no-resolve-owner-history`, `--id-floor N`, `--encoding INPUT=NAME` (for example
   `--encoding ours=windows-1250`, once per input), `--edition lowest|latest`, `--strings keep|escapedutf8|rawutf8`,

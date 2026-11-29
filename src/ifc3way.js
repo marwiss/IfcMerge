@@ -38,6 +38,13 @@
     return e;
   }
 
+  /** @returns {RangeError} an id beyond the range of rules 2.5 and 4.2, with the code IFC3WAY_RANGE. */
+  function idRangeError(message) {
+    const e = new RangeError(message);
+    e.code = 'IFC3WAY_RANGE';
+    return e;
+  }
+
   /**
    * Index of the apostrophe that closes the string opened at `i`, or -1 when the text ends first (rules 2.3).
    * Two apostrophes in a row are an escaped apostrophe; backslash sequences are kept as they are.
@@ -172,7 +179,7 @@
       flags: new Uint8Array(n), dirty: null, table: null, perm: null, count: n, eol: null, maxId: 0 };
     let i = 0, pos = 0;
     for (const [id, rec] of m.entities) {
-      if (!(Number.isInteger(id) && id >= 0 && id <= MAX_ID)) throw new RangeError('Entity ids must be whole numbers from 0 to ' + MAX_ID);
+      if (!(Number.isInteger(id) && id >= 0 && id <= MAX_ID)) throw idRangeError('Entity ids must be whole numbers from 0 to ' + MAX_ID);
       S.ids[i] = id; S.starts[i] = pos; S.ends[i] = pos + rec.length;
       pos += rec.length + 1;
       parts.push(rec);
@@ -3088,7 +3095,7 @@
    */
   function merge(baseIn, oursIn, theirsIn, options) {
     const opt = options || {};
-    if (opt.idFloor > MAX_ID) throw new RangeError('idFloor must be at most ' + MAX_ID);
+    if (opt.idFloor > MAX_ID) throw idRangeError('idFloor must be at most ' + MAX_ID);
     const edition = opt.edition === undefined ? 'lowest' : opt.edition, form = opt.strings === undefined ? 'keep' : opt.strings;
     if (edition !== 'lowest' && edition !== 'latest') throw new RangeError('Unknown edition ' + edition);
     if (form !== 'keep' && form !== 'escapedutf8' && form !== 'rawutf8') throw new RangeError('Unknown strings ' + form);
@@ -3235,7 +3242,7 @@
       map = new Map();
       const ids = Float64Array.from(addedR.filter((j) => collision || indexOf(SK, SR.ids[j]) < 0), (j) => SR.ids[j]).sort();
       let next = Math.max(SB.maxId, SK.maxId, idFloor, guardFloor) + 1;
-      if (next - 1 + ids.length > MAX_ID) throw new RangeError('New ids would have more than 15 digits');
+      if (next - 1 + ids.length > MAX_ID) throw idRangeError('New ids would have more than 15 digits');
       for (const id of ids) map.set(id, next++);
       topId = Math.max(topId, next - 1);
     }
