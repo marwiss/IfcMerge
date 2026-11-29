@@ -28,7 +28,8 @@ const ENCODING_NAMES = ['windows-1252', 'windows-1250', 'windows-1257', 'windows
 
 const USAGE = 'usage: node bin/ifc3way.js [-h] [--renumber {ours,theirs}] [--no-set-merge] [--no-resolve-owner-history]\n' +
   '                          [--id-floor N] [--encoding INPUT=NAME] [--edition {lowest,latest}]\n' +
-  '                          [--strings {keep,escapedutf8,rawutf8}] [--align {ours,theirs}] [--partial]\n' +
+  '                          [--strings {keep,escapedutf8,rawutf8}] [--align {ours,theirs}] [--align-map FILE]\n' +
+  '                          [--partial]\n' +
   '                          [--report FILE] [--version]\n' +
   '                          base ours theirs merged\n';
 const HELP = USAGE + `
@@ -59,6 +60,7 @@ options:
   --align {ours,theirs}
                         align that side to base before the merge, for a side that was exported anew with other ids
                         (rules 14)
+  --align-map FILE      with --align, write the ids of the aligned side as JSON pairs [side id, new id] to FILE
   --partial             write the merged file also when there are conflicts, each resolved to base (exit code 1)
   --report FILE         write the JSON report to FILE instead of standard output
   --version             show program's version number and exit
@@ -74,7 +76,7 @@ function usageError(message) {
 
 function parseArguments(argv) {
   const args = { renumber: 'ours', setMerge: true, resolveOwnerHistory: true, idFloor: 0, encodings: {},
-    edition: 'lowest', strings: 'keep', align: null, partial: false, report: null };
+    edition: 'lowest', strings: 'keep', align: null, alignMap: null, partial: false, report: null };
   const positional = [];
   const choice = (name, value, list) => {
     if (list.indexOf(value) < 0) usageError(`argument --${name}: invalid choice: '${value}' (choose from ${list.map((x) => "'" + x + "'").join(', ')})`);
@@ -86,7 +88,7 @@ function parseArguments(argv) {
     if (!a.startsWith('-') || a === '-') { positional.push(a); continue; }
     const eq = a.indexOf('=');
     if (a.startsWith('--') && eq > 0) { value = a.slice(eq + 1); a = a.slice(0, eq); }
-    const takes = ['--renumber', '--id-floor', '--encoding', '--edition', '--strings', '--align', '--report'].indexOf(a) >= 0;
+    const takes = ['--renumber', '--id-floor', '--encoding', '--edition', '--strings', '--align', '--align-map', '--report'].indexOf(a) >= 0;
     if (takes && value === null) {
       if (i + 1 >= argv.length) usageError(`argument ${a}: expected one argument`);
       value = argv[++i];
@@ -112,6 +114,7 @@ function parseArguments(argv) {
       case '--edition': args.edition = choice('edition', value, ['lowest', 'latest']); break;
       case '--strings': args.strings = choice('strings', value, ['keep', 'escapedutf8', 'rawutf8']); break;
       case '--align': args.align = choice('align', value, ['ours', 'theirs']); break;
+      case '--align-map': args.alignMap = value; break;
       case '--partial': args.partial = true; break;
       case '--report': args.report = value; break;
       default: usageError('unrecognized arguments: ' + argv[i]);
@@ -121,6 +124,7 @@ function parseArguments(argv) {
   if (positional.length < 4) usageError('the following arguments are required: ' + names.slice(positional.length).join(', '));
   if (positional.length > 4) usageError('unrecognized arguments: ' + positional.slice(4).join(' '));
   names.forEach((n, i) => { args[n] = positional[i]; });
+  if (args.alignMap !== null && !args.align) usageError('--align-map needs --align');
   if (args.idFloor > MAX_ID) usageError('--id-floor must be at most ' + MAX_ID);
   return args;
 }
@@ -207,9 +211,16 @@ function main(argv) {
   try {
     if (args.align) {  // the side written anew, moved to base's ids (rules 14)
       const k = args.align === 'ours' ? 1 : 2;
-      const a = M.align(models[0], models[k], { idFloor: args.idFloor });
-      models[k] = M.parse(a.text);
-      aligned = a.stats;
+      const a = M.align(models[0], models[k], { idFloor: args.idFloor, withMap: args.alignMap !== null, asModel: true });
+      models[k] = a.model;
+      aligned = Object.assign({ side: args.align }, a.stats);
+      if (args.alignMap !== null) {
+        try {
+          writeAtomically(args.alignMap, [Buffer.from(JSON.stringify(a.map) + '\n', 'ascii')]);
+        } catch (e) {
+          return fail(args, 'IFC3WAY_IO', `cannot write ${e.path || args.alignMap}: ${strerror(e)}`);
+        }
+      }
     }
     r = M.merge(models[0], models[1], models[2], { renumber: args.renumber, setMerge: args.setMerge,
       resolveOwnerHistory: args.resolveOwnerHistory, partial: args.partial, idFloor: args.idFloor,

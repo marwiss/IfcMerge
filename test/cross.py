@@ -505,6 +505,8 @@ def cli_check(node: str, tmp: Path) -> int:
         files = [str(d / f'{k}.ifc') for k in ('base', 'ours', 'theirs')]
         options = cli_arguments(info.get('options') or {}) + (['--align', info['align']] if info.get('align') else [])
         jobs.append((d.name, files, options))
+        if info.get('align'):
+            jobs.append((d.name + ' --align-map', files, options + ['--align-map', '{map}']))
         if info['expected'] == 'conflict':
             jobs.append((d.name + ' --partial', files, options + ['--partial']))
     d = CORPUS / '03-different-attributes'
@@ -524,17 +526,18 @@ def cli_check(node: str, tmp: Path) -> int:
         results = []
         for side in ('py', 'js'):
             out, report = tmp / f'cli{n}.{side}.ifc', tmp / f'cli{n}.{side}.json'
-            argv = files + ([str(out)] if len(files) == 3 else []) + ['--report', str(report)] + options
+            amap = tmp / f'cli{n}.{side}.map.json'
+            argv = files + ([str(out)] if len(files) == 3 else []) + ['--report', str(report)] + [str(amap) if o == '{map}' else o for o in options]
             if side == 'py':
                 code = run_python_cli(argv)
             else:
                 code = subprocess.run([node, str(ROOT / 'bin' / 'ifc3way.js')] + argv, capture_output=True).returncode
-            results.append(cli_outcome(code, out, report))
+            results.append(cli_outcome(code, out, report) + (amap.read_bytes() if amap.exists() else None,))
         py, js = results
         if py != js:
             failures += 1
             if failures <= 10:
-                which = ['exit code', 'file', 'report']
+                which = ['exit code', 'file', 'report', 'map']
                 print(f'FAIL command line {name}: differs in ' + ', '.join(w for w, a, b in zip(which, py, js) if a != b))
                 if py[2] != js[2]:
                     print('  python:     ' + json.dumps(py[2])[:400])
@@ -558,8 +561,8 @@ def python_result(job):
         files = {'ours': read('ours'), 'theirs': read('theirs')}
         aligned = None
         if job.get('align'):  # that side aligned to base first (rules 14)
-            a = M.align(read('base'), files[job['align']], id_floor=job['options'].get('idFloor', 0))
-            files[job['align']], aligned = a['text'], a['stats']
+            a = M.align(read('base'), files[job['align']], id_floor=job['options'].get('idFloor', 0), with_map=True)
+            files[job['align']], aligned = a['text'], {'map': json.dumps(a['map'], separators=(',', ':')), **a['stats']}
             job['aligned_text'] = a['text']
         r = M.merge(read('base'), files['ours'], files['theirs'], **{OPTIONS[k]: v for k, v in job['options'].items()})
     except M.ParseError as e:

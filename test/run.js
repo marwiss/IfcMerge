@@ -144,6 +144,15 @@ function runCase(dir) {
     const again = Lib.align(base, info.align === 'ours' ? ours : theirs);
     check('align: deterministic', Buffer.from(again.text).equals(Buffer.from(a.text)));
     const aligned = Buffer.from(a.text);
+    // The map, the model and the progress are other forms of the same result.
+    const shares = [];
+    const b = Lib.align(base, info.align === 'ours' ? ours : theirs, { withMap: true, asModel: true, onProgress: (s) => shares.push(s) });
+    const sideIds = Array.from(Lib.parse(info.align === 'ours' ? ours : theirs).entities.keys()).sort((x, y) => x - y);
+    const alignedModel = Lib.parse(aligned);
+    check('align: map of every side record in ascending side ids', json(b.map.map((p) => p[0])) === json(sideIds)
+      && b.map.every(([s, n]) => alignedModel.entities.has(n)), json(b.map).slice(0, 200));
+    check('align: asModel gives the aligned text as a model', b.text === null && Lib.serialize(b.model) === asText(aligned));
+    check('align: progress rises to 1', shares.length > 1 && shares.every((s, k) => k === 0 || s >= shares[k - 1]) && shares[shares.length - 1] === 1, json(shares));
     if (info.align === 'ours') ours = aligned; else theirs = aligned;
     const inPlace = Lib.merge(base, aligned, base);
     check('align: the aligned side is an edit in place (no conflict on the file)', !inPlace.conflicts.some((c) => c.kind === 'file'), json(inPlace.conflicts));

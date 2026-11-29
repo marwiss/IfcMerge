@@ -3599,14 +3599,19 @@
    * moves to that instance's id, every other one to a new id above all ids.
    * @param {string|Uint8Array|Model} baseIn
    * @param {string|Uint8Array|Model} sideIn
-   * @param {{idFloor?: number, encodings?: {base?: string, side?: string}}} [options]
-   * @returns {{text: string|Uint8Array, stats: object}}
+   * @param {{idFloor?: number, encodings?: {base?: string, side?: string}, withMap?: boolean, asModel?: boolean,
+   *   onProgress?: function(number)}} [options] withMap: also return `map`, [side id, new id] for every side record in
+   *   ascending side ids; asModel: return the aligned side as `model` (for merge) and `text` as null; onProgress:
+   *   called with the share done, from 0 to 1
+   * @returns {{text: string|Uint8Array|null, stats: object, map?: number[][], model?: Model}}
    */
   function align(baseIn, sideIn, options) {
     const opt = options || {};
     if (opt.idFloor > MAX_ID) throw idRangeError('idFloor must be at most ' + MAX_ID);
     const enc = opt.encodings || {};
+    const progress = typeof opt.onProgress === 'function' ? opt.onProgress : () => {};
     const B = asModel(baseIn, 'base', enc.base), Sd = asModel(sideIn, 'side', enc.side);
+    progress(0.1);
     const gB = guardsOf(B.store), gS = guardsOf(Sd.store);
     const SB = hideGuards(B.store, gB), SS = hideGuards(Sd.store, gS);
     const nB = SB.count, nS = SS.count;
@@ -3699,6 +3704,7 @@
       }
     };
     rounds(front);
+    progress(0.5);
 
     // 14.3 Loose records: nothing in their own file refers to them; paired by a key that is unique in both files.
     const referenced = (S, recs) => {
@@ -3732,6 +3738,7 @@
       rounds(found);
     }
 
+    progress(0.7);
     // 14.5 Ids: a paired side record takes its base id, the others new ids above M in ascending order of their ids.
     let M = Math.max(B.store.maxId, Sd.store.maxId, opt.idFloor > 0 ? Math.floor(opt.idFloor) : 0);
     for (const g of gB.concat(gS)) M = Math.max(M, g.id, g.value);
@@ -3753,13 +3760,30 @@
     for (const h of Sd.header) w.line(h + ';');
     w.line('ENDSEC;');
     w.line('DATA' + (Sd.dataParams || '') + ';');
-    const write = (y) => w.entity(newId[y], mapRefs(recsS[y], (id) => { const k = at(SS, id); return k < 0 ? undefined : newId[k]; }));
+    let written = 0;
+    const step = Math.max(1, Math.floor(nS / 100));
+    const write = (y) => {
+      w.entity(newId[y], mapRefs(recsS[y], (id) => { const k = at(SS, id); return k < 0 ? undefined : newId[k]; }));
+      if (++written % step === 0) progress(0.7 + 0.25 * written / nS);
+    };
     inOrder(SB, (x) => { if (pairB[x] >= 0) write(pairB[x]); });
     inOrder(SS, (y) => { if (pairS[y] < 0) write(y); });
     w.line('ENDSEC;');
     w.line('END-ISO-10303-21;');
     const chunks = w.end();
-    return { text: Sd.bytes ? encodeUtf8(chunks.join('')) : chunks.join(''), stats };
+    const out = { text: null, stats };
+    if (opt.withMap) {
+      const map = [];
+      inOrder(SS, (y) => map.push([SS.ids[y], newId[y]]));
+      out.map = map;
+    }
+    if (opt.asModel) {
+      out.model = parse(chunks.join(''));
+      out.model.bytes = Sd.bytes;
+      out.model.encoding = Sd.encoding;
+    } else out.text = Sd.bytes ? encodeUtf8(chunks.join('')) : chunks.join('');
+    progress(1);
+    return out;
   }
 
   root.Ifc3Way = Object.freeze({ version: VERSION, parse, createParser, merge, align, serialize, splitRecord });

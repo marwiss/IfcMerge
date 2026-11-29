@@ -3689,14 +3689,19 @@ def _map_refs(rec: bytes, fn) -> bytes:
     return _MASK_TOKENS.sub(repl, rec)
 
 
-def align(base, side, *, id_floor: int = 0, encodings=None) -> dict:
+def align(base, side, *, id_floor: int = 0, encodings=None, with_map: bool = False, as_model: bool = False,
+          on_progress=None) -> dict:
     """Aligns a side that was written anew to base (rules 14): each side record that can be shown to be a base
     instance moves to that instance's id, every other one to a new id above all ids. Returns {'text', 'stats'}; text
-    is bytes, or str when the side was given as str."""
+    is bytes, or str when the side was given as str. with_map adds 'map', [side id, new id] for every side record in
+    ascending side ids; as_model gives the aligned side as 'model' (for merge) and text None; on_progress is called
+    with the share done, from 0 to 1."""
     if id_floor > MAX_ID:
         raise IdRangeError(f'id_floor must be at most {MAX_ID}')
     enc = encodings or {}
+    progress = on_progress or (lambda share: None)
     B, Sd = parse_input(base, 'base', enc.get('base')), parse_input(side, 'side', enc.get('side'))
+    progress(0.1)
     gB, gS = guards_of(B), guards_of(Sd)
     SB, SS = _hide_guards(B, gB), _hide_guards(Sd, gS)
     nB, nS = SB.count, SS.count
@@ -3801,6 +3806,7 @@ def align(base, side, *, id_floor: int = 0, encodings=None) -> dict:
             pairs, known = nxt, nxt_known
 
     rounds(front)
+    progress(0.5)
 
     # 14.3 Loose records: nothing in their own file refers to them; paired by a key that is unique in both files.
     def referenced(S, skip, recs):
@@ -3839,6 +3845,7 @@ def align(base, side, *, id_floor: int = 0, encodings=None) -> dict:
             break
         rounds(found)
 
+    progress(0.7)
     # 14.5 Ids: a paired side record takes its base id, the others new ids above M in ascending order of their ids.
     top = max(B.max_id, Sd.max_id, id_floor if id_floor > 0 else 0)
     for g in gB + gS:
@@ -3867,5 +3874,16 @@ def align(base, side, *, id_floor: int = 0, encodings=None) -> dict:
             for x in _in_id_order(SB) if x not in skipB and pairB[x] >= 0]
     body += [b'#%d=%s;' % (new_id[y], _map_refs(recsS[y], moved))
              for y in _in_id_order(SS) if y not in skipS and pairS[y] < 0]
+    progress(0.95)
     text = _write(Sd.header, Sd.data_params, Sd.eol, body)
-    return {'text': text.decode('utf-8', 'surrogateescape') if Sd.is_text else text, 'stats': stats}
+    del body
+    out = {'text': None, 'stats': stats}
+    if with_map:
+        out['map'] = [[SS.ids[y], new_id[y]] for y in _in_id_order(SS) if y not in skipS]
+    if as_model:
+        out['model'] = parse(text)
+        out['model'].encoding = Sd.encoding
+    else:
+        out['text'] = text.decode('utf-8', 'surrogateescape') if Sd.is_text else text
+    progress(1)
+    return out

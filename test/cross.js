@@ -29,10 +29,10 @@ const results = jobs.map((job, i) => {
     const files = { ours: read(job.ours), theirs: read(job.theirs) };
     let aligned = null;
     if (job.align) {  // that side aligned to base first (rules 14)
-      const a = M.align(read(job.base), files[job.align], { idFloor: (job.options || {}).idFloor });
+      const a = M.align(read(job.base), files[job.align], { idFloor: (job.options || {}).idFloor, withMap: true });
       fs.writeFileSync(path.join(outDir, i + '.js.aligned.ifc'), a.text);
       files[job.align] = a.text;
-      aligned = a.stats;
+      aligned = Object.assign({ map: JSON.stringify(a.map) }, a.stats);
     }
     const r = M.merge(read(job.base), files.ours, files.theirs, job.options || {});
     if (r.text !== null) fs.writeFileSync(path.join(outDir, i + '.js.ifc'), r.text);

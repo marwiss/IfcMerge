@@ -641,8 +641,12 @@ compares conflicts.
 - `Ifc3Way.align(base, side, options)` aligns a side to base (14). It takes strings, `Uint8Array`s or models, and
   returns `{text, stats}`: `text` the aligned side (a `Uint8Array` when the side was given as bytes), and `stats`
   `{pairs: {globalId, references, loose}, unpaired: {base, side}, blocked: {base, side}, contradicted, maxId}` with the
-  counts of 14.1 to 14.5, and `maxId` the largest of `M` (14.5) and the new ids. Options: `idFloor` (default 0) and `encodings` (keys `base` and
-  `side`), as for `merge`. The text is meant for `merge` as that side.
+  counts of 14.1 to 14.5, and `maxId` the largest of `M` (14.5) and the new ids. Options: `idFloor` (default 0) and
+  `encodings` (keys `base` and `side`), as for `merge`; `withMap` (default false) adds `map`, the pairs
+  `[side id, new id]` for every record of the side in ascending side ids, so that a caller can carry its own ids over;
+  `asModel` (default false) gives the aligned side as `model`, for `merge`, and `text` as `null`; `onProgress` is
+  called with the share done, from 0 to 1, rising. The text or model is meant for `merge` as that side, with the same
+  `idFloor`: one floor then sets `M` for the alignment (14.5) and for the merge's new ids (4.2).
 
 The Python package `ifc3way` has the same functions under Python names, and gives the same bytes, conflicts and
 errors (`test/cross.py` checks that):
@@ -650,8 +654,8 @@ errors (`test/cross.py` checks that):
 - `parse(text)`, `create_parser()` with `push(chunk)` and `end()`, `serialize(model, eol=None)` and
   `merge(base, ours, theirs, *, renumber='ours', set_merge=True, resolve_owner_history=True, partial=False,
   id_floor=0, encodings=None, edition='lowest', strings='keep')`, which returns a dict with the keys `ok`, `text`, `conflicts`, `resolved`, `renumbered` and `stats`.
-  The conflicts are dicts with the fields of 9.1. `align(base, side, *, id_floor=0, encodings=None)` returns a dict
-  with `text` and `stats` as above.
+  The conflicts are dicts with the fields of 9.1. `align(base, side, *, id_floor=0, encodings=None, with_map=False,
+  as_model=False, on_progress=None)` returns a dict with `text`, `stats` and, when asked, `map` or `model` as above.
 - Texts are `bytes` or `str`. Bytes are decoded as 2.6 says and give bytes in UTF-8; a `str` gives a `str`. `merge`
   takes `encodings` as a dict with the same keys and names. There is no `chunks` option, and `create_parser` reads when `end()` is called.
 - A file that does not read raises `ParseError`, with `line`, and in `merge` with `input` (`base`, `ours` or `theirs`).
@@ -663,8 +667,9 @@ errors (`test/cross.py` checks that):
 - `python -m ifc3way base.ifc ours.ifc theirs.ifc merged.ifc` merges files. Options: `--renumber ours|theirs`,
   `--no-set-merge`, `--no-resolve-owner-history`, `--id-floor N`, `--encoding INPUT=NAME` (for example
   `--encoding ours=windows-1250`, once per input), `--edition lowest|latest`, `--strings keep|escapedutf8|rawutf8`,
-  `--align ours|theirs` (that side is aligned to base before the merge, 14, and the report gets `align` with the
-  statistics of 14), `--partial` and `--report FILE`. Exit code 0:
+  `--align ours|theirs` (that side is aligned to base before the merge, 14, with the same `--id-floor`, and the
+  report gets `align`: `side` and the statistics of 14), `--align-map FILE` (with `--align`: the map of 14 as a JSON
+  list of pairs, written to that file), `--partial` and `--report FILE`. Exit code 0:
   merged, and `merged.ifc` is written. Exit code 1: conflicts, and `merged.ifc` is left alone, or with `--partial`
   written with every conflict resolved to base. Exit code 2: an input does not read, new ids would pass the largest id
   (4.2, error code `IFC3WAY_RANGE`), or the command is used wrongly (also `--id-floor` above the largest id).
@@ -736,7 +741,9 @@ propose in rounds as in 14.2, and 14.3 is repeated until it pairs nothing.
 
 Every record left unpaired stays unpaired: a record whose own text the side changed, such as a moved point, is paired
 only through its GlobalId (corpus case 57). In the merge it reads as a deleted base record and an added side record,
-and the records that refer to it as changed in their references.
+and the records that refer to it as changed in their references. A caller may so read `stats.unpaired.side` as the
+number of side records that the merge reads as added, and `stats.unpaired.base` as the number of base records it reads
+as deleted by that side.
 
 ### 14.5 Ids and output
 

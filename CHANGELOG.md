@@ -11,8 +11,10 @@ can be kept without comparing files. The same text goes into the notes of the ta
 - New: `align(base, side, options)` in both versions and `--align ours|theirs` on both command lines (`docs/rules.md`
   14): a side that was exported anew with other ids is aligned to base, with every record that can be shown to be a
   base instance moved to its id, so that it merges as an edit in place. `stats` counts the pairs by GlobalId, through
-  references and of loose records, the unpaired and blocked records, and contradicted proposals. With `--align` the
-  report has `align` with those counts.
+  references and of loose records, the unpaired and blocked records, and contradicted proposals. Options: `withMap`
+  (`with_map`) for the map of side ids to new ids, `asModel` (`as_model`) for a model to merge, and `onProgress`
+  (`on_progress`). With `--align` the report has `align` with the side and those counts, and `--align-map FILE`
+  writes the map.
 - The corpus has 60 cases (new: 56 to 60, a side aligned to base: written anew, a moved point, a duplicated GlobalId,
   a shared direction written as two copies, and loose styled items).
 

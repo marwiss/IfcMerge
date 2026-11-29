@@ -194,6 +194,15 @@ def run_case(folder: Path):
         a = M.align(base, ours if info['align'] == 'ours' else theirs)
         check('align: stats as in case.json', dumps(a['stats']) == dumps(info['alignStats']), dumps(a['stats']))
         check('align: deterministic', M.align(base, ours if info['align'] == 'ours' else theirs)['text'] == a['text'])
+        shares = []
+        b = M.align(base, ours if info['align'] == 'ours' else theirs, with_map=True, as_model=True,
+                    on_progress=shares.append)
+        side_ids = sorted(M.parse(ours if info['align'] == 'ours' else theirs).entities.keys())
+        aligned_ids = set(M.parse(a['text']).entities.keys())
+        check('align: map of every side record in ascending side ids', [p[0] for p in b['map']] == side_ids
+              and all(n in aligned_ids for _, n in b['map']), dumps(b['map'])[:200])
+        check('align: as_model gives the aligned text as a model', b['text'] is None and M.serialize(b['model']) == a['text'])
+        check('align: progress rises to 1', len(shares) > 1 and shares == sorted(shares) and shares[-1] == 1, dumps(shares))
         if info['align'] == 'ours':
             ours = a['text']
         else:

@@ -54,11 +54,15 @@ def _arguments(argv):
     p.add_argument('--align', choices=('ours', 'theirs'),
                    help='align that side to base before the merge, for a side that was exported anew with other ids '
                         '(rules 14)')
+    p.add_argument('--align-map', metavar='FILE',
+                   help='with --align, write the ids of the aligned side as JSON pairs [side id, new id] to FILE')
     p.add_argument('--partial', action='store_true',
                    help='write the merged file also when there are conflicts, each resolved to base (exit code 1)')
     p.add_argument('--report', metavar='FILE', help='write the JSON report to FILE instead of standard output')
     p.add_argument('--version', action='version', version=VERSION)
     args = p.parse_args(argv)
+    if args.align_map and not args.align:
+        p.error('--align-map needs --align')
     if args.id_floor > MAX_ID:
         p.error(f'--id-floor must be at most {MAX_ID}')
     args.encodings = {}
@@ -137,8 +141,14 @@ def main(argv=None) -> int:
     try:
         if args.align:  # the side written anew, moved to base's ids (rules 14)
             k = 1 if args.align == 'ours' else 2
-            a = align(models[0], models[k], id_floor=args.id_floor)
-            models[k], aligned = share_statements(parse_input(a['text'], args.align), models[0]), a['stats']
+            a = align(models[0], models[k], id_floor=args.id_floor, with_map=bool(args.align_map), as_model=True)
+            models[k], aligned = share_statements(a['model'], models[0]), {'side': args.align, **a['stats']}
+            if args.align_map:
+                try:
+                    _write_atomically(args.align_map, (json.dumps(a['map'], separators=(',', ':')) + '\n').encode('ascii'))
+                except OSError as e:
+                    return _fail(args, 'IFC3WAY_IO', f'cannot write {e.filename or args.align_map}: {e.strerror or e}')
+            del a
         r = merge(*models, renumber=args.renumber, set_merge=not args.no_set_merge,
                   resolve_owner_history=not args.no_resolve_owner_history, partial=args.partial,
                   id_floor=args.id_floor, edition=args.edition, strings=args.strings)
