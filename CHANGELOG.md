@@ -5,9 +5,10 @@ and what changed for a caller (new fields in the result, changed rules, fixes). 
 version, the corpus, the tests or the documentation says that the script is unchanged, so that a copy of the script
 can be kept without comparing files. The same text goes into the notes of the tag's release.
 
-## Unreleased
+## 0.6.0 (2026-11-29)
 
-- `src/ifc3way.js`: unchanged since 0.5.0.
+- `src/ifc3way.js`: SHA-256 `127a67d7d9838878ca0195345f8b8659f3e7bfbdd2cb2123fd124c865a416388`. Changed since 0.5.0 only in its version number;
+  the Python package likewise.
 - A command line for Node, `node bin/ifc3way.js`, which loads `src/ifc3way.js` and has the arguments, options, exit
   codes, report and writing of the Python command line (`docs/rules.md` 13), so that git can use it as a merge driver
   or merge tool without Python. `test/cross.py` runs both command lines on the corpus and on wrong input and usage.
