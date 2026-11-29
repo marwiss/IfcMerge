@@ -7,7 +7,11 @@ can be kept without comparing files. The same text goes into the notes of the ta
 
 ## Unreleased
 
-- `src/ifcmerge.js`: changed since 0.4.0.
+- `src/ifcmerge.js`: unchanged since 0.4.1.
+
+## 0.4.1 (2026-11-29)
+
+- `src/ifcmerge.js`: SHA-256 `038a06e6cab4aeeaa897947e20d44cbe4d33f9b87ca5a9f12eb6a2d3d0ab8efd`. Changed since 0.4.0.
 - Fix (both versions, `docs/rules.md` 2.5, 4.2): an entity id has at most 15 digits after any leading zeros. A larger
   one is a parse error in both versions. Before, JavaScript wrote ids above 2^53 wrong without a word, and Python
   stopped with `OverflowError` above 2^63, so the command line exited with code 1 instead of 2. An id floor above the

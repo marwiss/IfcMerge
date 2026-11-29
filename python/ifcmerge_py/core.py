@@ -26,7 +26,7 @@ from collections.abc import Mapping
 from itertools import chain, compress, islice, repeat
 from operator import itemgetter, lt, ne
 
-VERSION = '0.4.0'
+VERSION = '0.4.1'
 
 # Byte values.
 HASH, QUOTE, OPEN, CLOSE, STAR, COMMA, SLASH, SEMI, EQUALS = b"#'()*,/;="
