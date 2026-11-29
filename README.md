@@ -23,9 +23,9 @@ of the 36 cases it has been run on, 20 agree with it and 16 differ on purpose, e
 | `docs/rules.md` | the merge rules, complete enough to implement from; section 12 has the decisions taken from ifcmerge's reference results, section 13 the interfaces |
 | `src/ifcmerge.js` | the JavaScript version: a classic script (no modules, no DOM) for browsers, Web Workers and Node's `vm`; one global `IfcMerge` with `parse`, `createParser`, `merge` and `serialize` |
 | `python/` | the Python version: the package `ifcmerge_py` (Python 3.10 or later, standard library only) with `parse`, `create_parser`, `merge` and `serialize`, and a command line |
-| `corpus/` | 38 cases with `base.ifc`, `ours.ifc`, `theirs.ifc`, `case.json`, `expected.ifc` and ifcmerge's reference result; see `corpus/README.md` |
+| `corpus/` | 39 cases with `base.ifc`, `ours.ifc`, `theirs.ifc`, `case.json`, `expected.ifc` and ifcmerge's reference result; see `corpus/README.md` |
 | `test/` | the test runners, the cross-check of the two versions, the corpus generator and the timing scripts |
-| `tools/set_attributes.py` | writes the tables of set attributes into both versions from buildingSMART's EXPRESS schemas, which are not in this repository (`docs/rules.md` 5.4) |
+| `tools/schema_tables.py` | writes the tables of set attributes and attribute names into both versions from buildingSMART's EXPRESS schemas, which are not in this repository (`docs/rules.md` 5.4, 9.1) |
 
 ## JavaScript
 
@@ -76,8 +76,9 @@ python -I test/bench-real.py <model.ifc> [--scenario conflicts|clean]
 ```
 
 On a real model of 176 MB (IFC2X3, 3.6 million instances) with about a thousand changes, five hundred additions and
-two hundred deletions on each side, the JavaScript version takes about 3 s and 1.1 GB, and the Python version about
-15 s and 2.3 GB; the outputs are the same byte for byte.
+two hundred deletions on each side, the JavaScript version takes about 2 s and 1.1 GB, and the Python version about
+12 s and 1.3 GB when it reads the files one at a time, as its command line does (1.9 GB with all three texts in
+memory); the outputs are the same byte for byte.
 
 ## Clean room
 
