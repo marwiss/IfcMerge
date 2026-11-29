@@ -9,8 +9,10 @@
 # with colliding ids, members added to and removed from lists of references, new owner histories, type changes, header
 # changes with characters on both sides of U+FFFF, guards for STEP ids, copies of objects with their GlobalId, objects
 # deleted and written anew with it, some
-# edits made on both sides, a side written anew with other ids), and written with different line breaks, order,
-# whitespace and comments.
+# edits made on both sides, a side written anew with other ids or with its ids permuted, all, some or two records of
+# one class without a GlobalId, records deleted on both sides and referred to on one, references past the largest id,
+# header records in lower case), and written with different line breaks, order, whitespace, comments and DATA
+# parameters.
 # Some cases have sparse ids, and some are damaged so that they do not read. --keep leaves the files for inspection.
 import argparse
 import json
@@ -78,7 +80,7 @@ def map_refs(rec: str, f) -> str:
 STRINGS = ["'Wall'", "''", "'a''b'", "'x;y'", "'#12 is no reference'", "'/* no comment */'", "'tab\there'",
            "'åäö €'", "'\\X2\\00E4\\X0\\'", "'emoji \U0001F600'", "'a,b(c)d'", "'two  spaces'", "'it''s'"]
 VALUES = ['$', '*', '.T.', '.NOTDEFINED.', '0.', '12.5', '-3.E-2', '42', "IFCLABEL('x')", 'IFCBOOLEAN(.F.)',
-          '(1.,2.,3.)', '((0.,0.),(1.,1.))', '()', '"0A1"']
+          '(1.,2.,3.)', '((0.,0.),(1.,1.))', '()', '"0A1"', '#123456789012345678901']  # last: names no instance
 TYPES = ['IFCWALL', 'IFCPROPERTYSINGLEVALUE', 'IFCPROPERTYSET', 'IFCRELDEFINESBYPROPERTIES', 'IFCRELAGGREGATES',
          'IFCRELNESTS', 'IFCCARTESIANPOINT', 'IFCWALLTYPE', 'IfcMixedCase', 'IFCELEMENTQUANTITY',
          'IFCPRESENTATIONLAYERASSIGNMENT']
@@ -166,8 +168,8 @@ def apply_edit(model, e) -> None:
         return
     if kind == 'header':
         header = model['header']
-        if e[1] == 4:
-            header.append("CUSTOM_RECORD(%s)" % e[3])
+        if e[1] == 4:  # a new header record, also in lower case, which is another name (rules 8)
+            header.append("%s(%s)" % ('custom_record' if e[2] < 2 else 'CUSTOM_RECORD', e[3]))
         elif e[1] == 3 and len(header) > 3:
             header.pop()
         else:
@@ -233,7 +235,7 @@ def write_step(model, rng, style) -> str:
         rng.shuffle(ids)
     parts = ['ISO-10303-21;' + eol, 'HEADER;' + eol]
     parts += [dress(h + ';') + eol for h in model['header']]
-    parts += ['ENDSEC;' + eol, 'DATA;' + eol]
+    parts += ['ENDSEC;' + eol, style.get('data', 'DATA;') + eol]
     for id_ in ids:
         name = '#%04d' % id_ if style['zeros'] and rng.random() < 0.05 else '#%d' % id_
         parts.append(dress(name + '=' + model['entities'][id_] + ';'))
@@ -292,23 +294,45 @@ def random_case(rng, bases):
         model['entities'][top + 5] = "IFCDOCUMENTREFERENCE($,'%d','StepIdGuard',$,$)" % (top + 4)
         top += 6
     shared = make_edits(rng, model, hot, rng.randint(0, 4), top + 500, 'both')
+    gone = None
+    if rng.random() < 0.1:  # both sides delete a record, and one side adds a reference to it (deletedBy both)
+        gone = rng.choice(ids)
+        shared.append(('delete', gone))
     sides = []
     for n, tag in enumerate(('ours', 'theirs')):
         start = top if n == 0 or rng.random() < 0.7 else top + rng.choice([3, 100])
         own = make_edits(rng, model, hot, rng.choice([0, 1, 3, 6, 12]), start, tag)
         if odd is not None:  # both sides add a member to that record, so that its set attributes are merged
             own.append(('member', odd, rng.choice(ids), False))
+        if gone is not None and n == 0:
+            own.append(('set', rng.choice([i for i in ids if i != gone]), rng.randrange(12), '#%d' % gone))
         side = {'header': list(model['header']), 'entities': dict(model['entities'])}
         edits = own + shared
         rng.shuffle(edits)
         for e in edits:
             apply_edit(side, e)
-        if rng.random() < 0.04:  # the side written anew with other ids, as after an export
+        r = rng.random()
+        if r < 0.04:  # the side written anew with other ids, as after an export
             shift = lambda i: i + 1000
             side['entities'] = {shift(i): map_refs(r, shift) for i, r in side['entities'].items()}
+        elif r < 0.10:  # ids permuted: all of them, some of them, or two records of one class without a GlobalId
+            ents = side['entities']
+            pool = list(ents) if r < 0.06 else rng.sample(list(ents), max(2, len(ents) // 5)) if r < 0.08 else []
+            if r >= 0.08:
+                by_class = {}
+                for i, rec in ents.items():
+                    if not _WITH_GID.match(rec):
+                        by_class.setdefault(rec[:rec.find('(')], []).append(i)
+                pairs = [v for v in by_class.values() if len(v) >= 2]
+                pool = rng.sample(rng.choice(pairs), 2) if pairs else []
+            moved = rng.sample(pool, len(pool))
+            to = dict(zip(pool, moved))
+            f = lambda i: to.get(i, i)
+            side['entities'] = {f(i): map_refs(rec, f) for i, rec in ents.items()}
         sides.append(side)
     style = lambda: {'eol': rng.choice(['\n', '\n', '\r\n']), 'dirty': rng.random() < 0.3, 'shuffle': rng.random() < 0.25,
-                     'zeros': rng.random() < 0.15}
+                     'zeros': rng.random() < 0.15,
+                     'data': rng.choice(['DATA;'] * 8 + ["DATA(('a'),('IFC4'));", "DATA (('b'), ('IFC4')) ;"])}
     texts = [write_step(m, rng, style()) for m in (model, sides[0], sides[1])]
     if rng.random() < 0.06:
         i = rng.randrange(3)
@@ -382,7 +406,7 @@ def main() -> int:
             return 2
         js = json.loads((tmp / 'results.json').read_text('utf-8'))
         failures = named = kept = 0
-        kinds = {}
+        kinds, both = {}, 0
         seen = {'merged': 0, 'conflicts': 0, 'partial': 0, 'error': 0, 'renumbered': 0, 'resolved': 0, 'setMerges': 0}
         for i, job in enumerate(jobs):
             py, text = python_result(job)
@@ -408,6 +432,7 @@ def main() -> int:
                 kinds[c['kind']] = kinds.get(c['kind'], 0) + 1
                 named += c['attributeName'] is not None
                 kept += c['duplicateIfKept'] is not None
+                both += c['deletedBy'] == 'both'
             for k in ('renumbered', 'resolved', 'setMerges'):
                 seen[k] += 1 if py['stats'][k] else 0
         print(f'{len(jobs)} merges ({corpus_jobs} from the corpus, {args.count} random with seed {args.seed}): '
@@ -415,7 +440,7 @@ def main() -> int:
               f'{seen["error"]} did not read; {seen["renumbered"]} renumbered, {seen["setMerges"]} merged sets, '
               f'{seen["resolved"]} resolved owner histories')
         print('conflicts by kind: ' + ', '.join(f'{k} {n}' for k, n in sorted(kinds.items()))
-              + f'; {named} with an attribute name, {kept} with duplicateIfKept')
+              + f'; {named} with an attribute name, {kept} with duplicateIfKept, {both} deleted by both')
         print(f'{failures} differences between JavaScript and Python')
         if failures and not args.keep:
             print('run again with --keep to inspect the files')
