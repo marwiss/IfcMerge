@@ -3,6 +3,8 @@
 //
 //   node test/bench-real.js <model.ifc> [--lib src/ifc3way.js] [--scenario conflicts|clean] [--runs 3] [--heap 12000]
 //     [--chunks]   ask merge for the output as chunks (option chunks: true) instead of one string
+//     [--bytes]    give the three files to parse as UTF-8 bytes (Uint8Array), as a browser worker does, with
+//                  TextDecoder in scope; the time of encoding them is not counted
 //
 // Edits, chosen with a fixed seed from the model itself:
 //   each side renames 600 flow segments or fittings and moves 400 cartesian points (about 1 000 changed attributes);
@@ -26,6 +28,7 @@ const model = args[0];
 const lib = path.resolve(opt('lib', path.join(__dirname, '..', 'src', 'ifc3way.js')));
 const scenario = opt('scenario', 'conflicts');
 const chunked = args.includes('--chunks');
+const asBytes = args.includes('--bytes');
 
 if (!model || !fs.existsSync(model)) {
   console.error('usage: node test/bench-real.js <model.ifc> [--lib file] [--scenario conflicts|clean] [--runs n]');
@@ -196,16 +199,18 @@ const now = () => performance.now();
 const mb = (b) => Math.round(b / 1048576);
 
 function child() {
-  const ctx = vm.createContext({ performance });
+  const ctx = vm.createContext(asBytes ? { performance, TextDecoder } : { performance });
   vm.runInContext(fs.readFileSync(lib, 'utf8'), ctx, { filename: path.basename(lib) });
   const M = ctx.Ifc3Way;
   const base = fs.readFileSync(model, 'utf8');
   const v = variants(base, scenario === 'conflicts');
+  const inputs = asBytes ? [Buffer.from(base, 'utf8'), Buffer.from(v.ours, 'utf8'), Buffer.from(v.theirs, 'utf8')]
+    : [base, v.ours, v.theirs];
   global.gc();
   const genPeak = process.resourceUsage().maxRSS * 1024;
   const before = process.memoryUsage().rss;
   const t0 = now();
-  const B = M.parse(base), O = M.parse(v.ours), T = M.parse(v.theirs);
+  const B = M.parse(inputs[0]), O = M.parse(inputs[1]), T = M.parse(inputs[2]);
   const t1 = now();
   const r = M.merge(B, O, T, { partial: scenario === 'conflicts', chunks: chunked });
   const t2 = now();
@@ -215,7 +220,7 @@ function child() {
   let size = 0;
   for (const c of pieces) { hash.update(c); size += c.length; }
   const out = {
-    lib: path.basename(lib), scenario, output: chunked ? 'chunks' : 'text', ok: r.ok, conflicts: r.conflicts.length,
+    lib: path.basename(lib), scenario, input: asBytes ? 'bytes' : 'text', output: chunked ? 'chunks' : 'text', ok: r.ok, conflicts: r.conflicts.length,
     expectedConflicts: v.expected, kinds: r.conflicts.map((c) => c.kind).sort().join(','), renumbered: r.stats.renumbered,
     setMerges: r.stats.setMerges, parse: Math.round(t1 - t0), merge: r.stats.ms.merge, write: r.stats.ms.serialize,
     total: Math.round(t2 - t0), peakMb: mb(peak), genPeakMb: mb(genPeak), rssBeforeMb: mb(before), heapAfterMb: mb(heapAfter),

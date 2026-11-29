@@ -1,5 +1,5 @@
 # The Python package of IFC Three-Way Merge. Install it from the repository, pinned to a release tag or a commit:
-#   pip install "git+https://github.com/marwiss/ifc-three-way-merge@v0.6.0#subdirectory=python"
+#   pip install "git+https://github.com/marwiss/ifc-three-way-merge@v0.6.1#subdirectory=python"
 # or from a checkout: pip install ./python
 # LICENSE here is a copy of the repository's, since the package is built from this folder alone.
 [build-system]

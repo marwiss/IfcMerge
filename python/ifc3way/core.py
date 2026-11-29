@@ -26,7 +26,7 @@ from collections.abc import Mapping
 from itertools import chain, compress, islice, repeat
 from operator import itemgetter, lt, ne
 
-VERSION = '0.6.0'
+VERSION = '0.6.1'
 
 # Byte values.
 HASH, QUOTE, OPEN, CLOSE, STAR, COMMA, SLASH, SEMI, EQUALS = b"#'()*,/;="
@@ -2772,6 +2772,57 @@ def value_form(rec: bytes, fixed: bool = False, edition3: bool = False):
     return s.encode('utf-8', 'surrogateescape') if fixed else s
 
 
+def _common_prefix(a: bytes, b: bytes, n: int) -> int:
+    lo, hi = 0, n
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if a[:mid] == b[:mid]:
+            lo = mid
+        else:
+            hi = mid - 1
+    return lo
+
+
+def _common_suffix(a: bytes, b: bytes, n: int) -> int:
+    lo, hi = 0, n
+    na, nb = len(a), len(b)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if a[na - mid:] == b[nb - mid:]:
+            lo = mid
+        else:
+            hi = mid - 1
+    return lo
+
+
+_DELIMITERS = re.compile(rb'[,()]')
+
+
+def same_value(a, b) -> bool:
+    """Whether two values are equal (rules 1, 2.8): their texts, or their normalized forms. Only the part where the
+    texts differ is normalized, widened to the nearest `,`, `(` or `)` outside strings on each side, since no token
+    spans those; where the part begins inside a string the whole texts are."""
+    if a == b:
+        return True
+    if a is None or b is None:
+        return False
+    na, nb = len(a), len(b)
+    n = min(na, nb)
+    p = _common_prefix(a, b, n)
+    s = _common_suffix(a, b, n - p)
+    k = max(a.rfind(b',', 0, p), a.rfind(b'(', 0, p), a.rfind(b')', 0, p)) + 1
+    m = _DELIMITERS.search(a, na - s)
+    ja = na if m is None else m.start()
+    jb = nb - (na - ja)
+
+    def quotes(t, start, end):
+        return t.count(b"'", start, end) + t.count(b'"', start, end)
+
+    if quotes(a, 0, k) & 1 or quotes(a, k, ja) & 1 or quotes(b, k, jb) & 1:
+        return value_form(a) == value_form(b)
+    return value_form(a[k:ja]) == value_form(b[k:jb])
+
+
 def escape_raw(rec: bytes, count: dict) -> bytes:
     """Rules 10.3 for editions 1 and 2: each run of raw characters in a string as \\X2\\ or \\X4\\."""
     if rec.isascii():
@@ -3073,9 +3124,7 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
     t1 = time.perf_counter()
     top_in = max(B.max_id, O.max_id, T.max_id)
 
-    def same(a, b):
-        # Values are equal when their normalized forms are (rules 1, 2.8); equal texts need no normalizing.
-        return a == b or (a is not None and b is not None and value_form(a) == value_form(b))
+    same = same_value
 
     # The output's edition (rules 10.2): the lowest among the inputs, or edition 3 for `latest` and raw strings;
     # raw characters only in edition 3 (10.3).

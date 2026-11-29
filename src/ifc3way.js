@@ -13,7 +13,7 @@
 (function (root) {
   'use strict';
 
-  const VERSION = '0.6.0';
+  const VERSION = '0.6.1';
 
   // Character codes.
   const HASH = 35, QUOTE = 39, OPEN = 40, CLOSE = 41, STAR = 42, COMMA = 44, SLASH = 47, SEMI = 59, EQUALS = 61;
@@ -2762,6 +2762,31 @@
     return out;
   }
 
+  /**
+   * Whether two values are equal (rules 1, 2.8): their texts, or their normalized forms. Only the part where the texts
+   * differ is normalized, widened to the nearest `,`, `(` or `)` outside strings on each side, since no token spans
+   * those; where the part begins inside a string the whole texts are.
+   */
+  function sameValue(a, b) {
+    if (a === b) return true;
+    if (typeof a !== 'string' || typeof b !== 'string') return false;
+    const na = a.length, nb = b.length, n = Math.min(na, nb);
+    let p = 0;
+    while (p < n && a.charCodeAt(p) === b.charCodeAt(p)) p++;
+    let s = 0;
+    while (s < n - p && a.charCodeAt(na - 1 - s) === b.charCodeAt(nb - 1 - s)) s++;
+    let k = p;
+    while (k > 0) { const c = a.charCodeAt(k - 1); if (c === 44 || c === 40 || c === 41) break; k--; }
+    let ja = na - s;
+    while (ja < na) { const c = a.charCodeAt(ja); if (c === 44 || c === 40 || c === 41) break; ja++; }
+    const jb = nb - (na - ja);
+    const quotes = (t, from, to) => { let q = 0; for (let i = from; i < to; i++) { const c = t.charCodeAt(i); if (c === QUOTE || c === DQUOTE) q++; } return q; };
+    if ((quotes(a, 0, k) & 1) !== 0 || (quotes(a, k, ja) & 1) !== 0 || (quotes(b, k, jb) & 1) !== 0) {
+      return valueForm(a, false) === valueForm(b, false);
+    }
+    return valueForm(a.slice(k, ja), false) === valueForm(b.slice(k, jb), false);
+  }
+
   /** Rules 10.3 for editions 1 and 2: each run of raw characters in a string as \X2\ or \X4\. */
   function escapeRaw(rec, count) {
     if (!NON_ASCII.test(rec)) return rec;
@@ -3103,8 +3128,7 @@
     const enc = opt.encodings || {};
     const B = asModel(baseIn, 'base', enc.base), O = asModel(oursIn, 'ours', enc.ours), T = asModel(theirsIn, 'theirs', enc.theirs);
     const t1 = now();
-    // Values are equal when their normalized forms are (rules 1, 2.8); equal texts need no normalizing.
-    const same = (a, b) => a === b || (typeof a === 'string' && typeof b === 'string' && valueForm(a, false) === valueForm(b, false));
+    const same = sameValue;
     // The output's edition (rules 10.2): the lowest among the inputs, or edition 3 for `latest` and raw strings;
     // raw characters only in edition 3 (10.3).
     let level = null, high = null;

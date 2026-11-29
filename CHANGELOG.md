@@ -7,7 +7,7 @@ can be kept without comparing files. The same text goes into the notes of the ta
 
 ## Unreleased
 
-- `src/ifc3way.js`: changed since 0.6.0.
+- `src/ifc3way.js`: changed since 0.6.1.
 - New: `align(base, side, options)` in both versions and `--align ours|theirs` on both command lines (`docs/rules.md`
   14): a side that was exported anew with other ids is aligned to base, with every record that can be shown to be a
   base instance moved to its id, so that it merges as an edit in place. `stats` counts the pairs by GlobalId, through
@@ -17,6 +17,16 @@ can be kept without comparing files. The same text goes into the notes of the ta
   writes the map.
 - The corpus has 60 cases (new: 56 to 60, a side aligned to base: written anew, a moved point, a duplicated GlobalId,
   a shared direction written as two copies, and loose styled items).
+
+## 0.6.1 (2026-11-29)
+
+- `src/ifc3way.js`: SHA-256 `48a7396ebb9d99d1f37a09f555761954b153743ca99e4f654c77e1427fd9f7c2`. Changed since 0.6.0.
+- Faster (both versions): where two values differ, only the part where their texts differ, widened to the nearest
+  `,`, `(` or `)` outside strings, is put in normalized form to compare them (`docs/rules.md` 2.8). The results are
+  the same.
+- `test/bench-real.js --bytes` gives the model to `parse` as bytes, as a browser worker does.
+- Fixed (Python): a side with an id far above base's ids, such as `#900000000000` next to ids below a million, ran
+  out of memory, since the id table was made as large as the largest id.
 
 ## 0.6.0 (2026-11-29)
 

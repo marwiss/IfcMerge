@@ -512,6 +512,13 @@ def parser_checks():
     hand_big = raised(lambda: M.merge({'header': M.parse(lb).header, 'entities': {2 ** 70: 'IFCA()'}}, lb, lb))
     check('hand-built id past 15 digits', isinstance(hand_big, M.IdRangeError) and not isinstance(hand_big, M.ParseError),
           repr(hand_big))
+    # A side with an id far above base's dense ids merges without a table that large (it ran out of memory in 0.6.0).
+    far = raised(lambda: M.merge(lb, file('#1=IFCA($);\n#900000000000=IFCB($);'), lb))
+    if far is None:
+        far = M.merge(lb, file('#1=IFCA($);\n#900000000000=IFCB($);'), lb)
+        check('an added id far above the others', far['ok'] and '#900000000000=IFCB($);' in far['text'], far['text'])
+    else:
+        check('an added id far above the others', False, repr(far))
     # Unknown values of the options edition and strings (rules 13).
     bad_edition = raised(lambda: M.merge(lb, lo, lt, edition='newest'))
     check('unknown edition', isinstance(bad_edition, ValueError) and not isinstance(bad_edition, M.IdRangeError) and 'Unknown edition newest' in str(bad_edition),
@@ -617,9 +624,47 @@ def package_checks():
     print('  ok')
 
 
+def same_value_checks():
+    """The quick comparison of two values (only where they differ) against the whole normalized forms (rules 2.8), on
+    the records of the corpus with values written in other forms and with real changes, also inside strings."""
+    print('same value')
+    import random
+    rng = random.Random(7)
+    forms = [(b"'", b"'"), (b'0.', b'0.0'), (b'0.', b'0.E0'), (b'#1', b'#01'), (b',3', b',03'), (b'1.', b'1.0E0'),
+             (b'a', b'\\X\\61'), (b'e', b'\\X2\\0065\\X0\\'), (b"''", b"\\X2\\0027\\X0\\"), (b'(', b'('), (b',', b',')]
+    records = []
+    for d in sorted(CORPUS.iterdir()):
+        if (d / 'base.ifc').exists():
+            records += [r.encode('utf-8') for r in M.parse((d / 'base.ifc').read_bytes()).entities.values()][:40]
+    wrong, tried, equal = [], 0, 0
+    for rec in records:
+        for _ in range(6):
+            other = rec
+            for _ in range(rng.randint(1, 3)):
+                a, b = rng.choice(forms)
+                if rng.random() < 0.3:
+                    a, b = b, a
+                k = other.find(a, rng.randrange(len(other)))
+                if k < 0:
+                    k = other.find(a)
+                if k >= 0:
+                    other = other[:k] + b + other[k + len(a):]
+                if rng.random() < 0.25:  # a real change, sometimes inside a string
+                    k = rng.randrange(len(other))
+                    other = other[:k] + rng.choice([b'x', b'9', b"'", b',', b'.']) + other[k:]
+            tried += 1
+            want = M.core.value_form(rec) == M.core.value_form(other)
+            equal += want and rec != other
+            if M.core.same_value(rec, other) != want:
+                wrong.append((rec, other))
+    check(f'same_value as the whole normalized forms ({tried} pairs, {equal} equal in other texts)', not wrong, repr(wrong[:2]))
+    print(f'  ok: {tried} pairs, {equal} equal in other texts')
+
+
 def main() -> int:
     parser_checks()
     name_checks()
+    same_value_checks()
     package_checks()
     folders = sorted(d for d in CORPUS.iterdir() if (d / 'case.json').exists())
     for d in folders:

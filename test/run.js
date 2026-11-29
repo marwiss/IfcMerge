@@ -377,6 +377,9 @@ function parserChecks() {
   check('id floor past 15 digits', floor !== null && floor.name === 'RangeError' && floor.code === 'IFC3WAY_RANGE' && /idFloor must be at most 999999999999999/.test(floor.message), String(floor));
   const handBig = raised(() => M.merge({ header: M.parse(lb).header, entities: new Map([[2 ** 60, 'IFCA()']]) }, lb, lb));
   check('hand-built id past 15 digits', handBig !== null && handBig.name === 'RangeError' && handBig.code === 'IFC3WAY_RANGE', String(handBig));
+  // A side with an id far above base's dense ids merges without a table that large.
+  const far = M.merge(lb, file('#1=IFCA($);\n#900000000000=IFCB($);'), lb);
+  check('an added id far above the others', far.ok && far.text.indexOf('#900000000000=IFCB($);') > 0, far.text);
   // Unknown values of the options edition and strings (rules 13).
   const badEdition = raised(() => M.merge(lb, lo, lt, { edition: 'newest' }));
   check('unknown edition', badEdition !== null && badEdition.name === 'RangeError' && badEdition.code === undefined && /Unknown edition newest/.test(badEdition.message), String(badEdition));
