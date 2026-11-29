@@ -137,6 +137,44 @@ repository:
 pip install "git+https://github.com/marwiss/IfcMerge@v0.4.1#subdirectory=python"
 ```
 
+## Using IfcMerge with git
+
+Git's own line merge cannot merge IFC files, so the Python command line can stand in for it, in either of two ways.
+Both were tried with git 2.55 on Windows and gave the same file.
+
+**As a merge driver**, which runs by itself in `git merge` for every IFC file. In the repository's `.gitattributes`:
+
+```
+*.ifc merge=ifcmerge -text
+```
+
+and in its configuration (git writes the result over `%A`, ours):
+
+```
+git config merge.ifcmerge.name "IFC three-way merge"
+git config merge.ifcmerge.driver "python -m ifcmerge_py %O %A %B %A"
+```
+
+On conflicts the command exits with 1, git reports a conflict in the file and leaves ours in it, and the report (on
+standard output, or with `--report FILE` in a file) lists every conflict.
+
+**As a merge tool**, run by hand after git has stopped on a conflict:
+
+```
+git config --global mergetool.ifcmerge.cmd 'python -m ifcmerge_py "$BASE" "$LOCAL" "$REMOTE" "$MERGED"'
+git config --global mergetool.ifcmerge.trustExitCode true
+git merge main                    # stops on the IFC file
+git mergetool --tool=ifcmerge
+git commit
+```
+
+The side that keeps its ids is theirs (`%B`, `$REMOTE`, the branch merged in) by default, and ours is renumbered,
+so that ids on the branch merged in stay as they are; `--renumber theirs` keeps ours instead. Owner history resolves
+to the side that keeps its ids. To merge main into a working branch, the default keeps main's ids; to merge a working
+branch into main, add `--renumber theirs` so that main's ids still stay (a second tool, for example
+`mergetool.ifcmerge-main.cmd` with `--renumber theirs`). In `git rebase` git swaps the roles: ours is the branch
+rebased onto, so `--renumber theirs` keeps that branch's ids. When git stops, `git merge --abort` undoes the merge.
+
 ## Tests
 
 Node and Python (any current versions) are used as local checks; the JavaScript library needs neither.
