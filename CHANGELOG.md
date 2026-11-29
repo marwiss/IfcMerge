@@ -16,6 +16,9 @@ can be kept without comparing files. The same text goes into the notes of the ta
 - The output follows the lowest edition among the inputs (10.2), and raw characters in strings are written as
   `\X2\…\X0\` in editions 1 and 2 (10.3), also in corpus case 23.
 - New in `stats`: `encodings`, `edition` and `reencoded`.
+- The command line takes `--encoding INPUT=NAME` (Python).
+- The corpus has 52 cases (new: 45 to 52, escape forms, Windows-1252, NFC and NFD, number forms, the lowest
+  edition, equal changes in other forms, Windows-1250 and Windows-1251; ifcmerge's references to come).
 - Tables (`tools/text_tables.py`): the single-byte encodings with the class of each character, the alphabets that
   score them, and the data of Unicode NFC (Unicode 16.0, under the Unicode License v3).
 

@@ -1,0 +1,21 @@
+{
+  "name": "48-number-forms",
+  "description": "Theirs writes numbers and references of base in other forms with the same values: wall 1's point as (0.0,0.E0,-0.), its depth 2500. as 2.5E3, the placement's references as #030 and #013, and the context's dimension 3 as 03. Ours moves wall 2's point. Reals compare as binary64 values, integers and references by value (rules 2.8): only ours changed something, and base's forms stay.",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "The reference result is not yet made."
+  },
+  "stats": {
+    "encodings": {
+      "base": "ascii",
+      "ours": "ascii",
+      "theirs": "ascii"
+    },
+    "edition": "2;1",
+    "reencoded": 0
+  },
+  "forms": true
+}

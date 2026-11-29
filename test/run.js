@@ -15,7 +15,7 @@ function load() {
   return ctx.IfcMerge;
 }
 
-const M = load();
+const M = load(), Lib = M;
 let failures = 0, checks = 0;
 const json = (x) => JSON.stringify(x);
 
@@ -121,7 +121,18 @@ function escapeRaw(text) {
 function runCase(dir) {
   const read = (f) => fs.readFileSync(path.join(dir, f), 'utf8');
   const info = JSON.parse(read('case.json'));
-  const base = read('base.ifc'), ours = read('ours.ifc'), theirs = read('theirs.ifc');
+  // The inputs as bytes, as a file is read (rules 2.6); the results' bytes as text, to compare.
+  const bytes = (f) => fs.readFileSync(path.join(dir, f));
+  const base = bytes('base.ifc'), ours = bytes('ours.ifc'), theirs = bytes('theirs.ifc');
+  const asText = (x) => (x === null || typeof x === 'string' ? x : Buffer.from(x).toString('utf8'));
+  const M = Object.assign({}, Lib, {
+    merge(...a) {
+      const r = Lib.merge(...a);
+      r.text = asText(r.text);
+      if (Array.isArray(r.chunks)) r.chunks = r.chunks.map(asText);
+      return r;
+    }
+  });
   const before = failures;
   console.log(info.name);
   const r = M.merge(base, ours, theirs, info.options);
@@ -148,6 +159,19 @@ function runCase(dir) {
   }
 
   check('resolved as in case.json', json(r.resolved) === json(info.resolved || []), json(r.resolved));
+  // The inputs' encodings, the output's edition and the strings written again (rules 2.6, 10.2, 10.3).
+  if (info.stats) {
+    const got = { encodings: { base: r.stats.encodings.base.encoding, ours: r.stats.encodings.ours.encoding,
+      theirs: r.stats.encodings.theirs.encoding }, edition: r.stats.edition, reencoded: r.stats.reencoded };
+    check('stats as in case.json', json(got) === json(info.stats), json(got));
+  }
+  // Texts in give the same as bytes in, where the files are UTF-8.
+  const utf8 = (b) => { try { new TextDecoder('utf-8', { fatal: true }).decode(b); return true; } catch (e) { return false; } };
+  if (utf8(base) && utf8(ours) && utf8(theirs)) {
+    const tx = M.merge(base.toString('utf8'), ours.toString('utf8'), theirs.toString('utf8'), Object.assign({}, info.options, { partial: true }));
+    const bx = M.merge(base, ours, theirs, Object.assign({}, info.options, { partial: true }));
+    check('text in gives the same as bytes', tx.text === bx.text && json(tx.conflicts) === json(bx.conflicts), firstDiff(tx.text, bx.text));
+  }
 
   // The renumbering and its side, and the largest id: of the three files and of the new ids.
   check('renumbered as in case.json', json(r.renumbered) === json(info.renumbered), json(r.renumbered));
@@ -164,7 +188,7 @@ function runCase(dir) {
   // except where alone() says otherwise.
   const eol = M.parse(base).eol;
   const kinds = (r) => json(r.conflicts.map((k) => k.kind + ' ' + k.section + ' #' + k.id + ' ' + k.ours + ' ' + k.theirs));
-  for (const [name, x] of [['ours', ours], ['theirs', theirs]]) {
+  for (const [name, x] of info.forms ? [] : [['ours', ours], ['theirs', theirs]]) {
     const want = alone(M.parse(base), M.parse(x));
     const a = M.merge(base, x, base), b = M.merge(base, base, x), c = M.merge(base, x, x);
     if (want.file !== undefined) {
@@ -175,7 +199,12 @@ function runCase(dir) {
       check('merge(base, ' + name + ', ' + name + '): a conflict on the file for each side', !c.ok && kinds(c) === both, kinds(c));
       continue;
     }
-    const canon = escapeRaw(M.serialize({ header: M.parse(x).header, entities: want.entities, dataParams: M.parse(base).dataParams, eol }));
+    // The output's edition is the lower of the two (rules 10.2), and below edition 3 raw characters are escaped (10.3).
+    const lv = (m) => { const f = m.header.find((h) => /^FILE_DESCRIPTION\(/i.test(h)); const k = f && /'(\d+);(\d+)'\)$/.exec(f); return k ? [Number(k[1]), Number(k[2]), "'" + k[1] + ';' + k[2] + "'"] : [2, 1, null]; };
+    const lb = lv(M.parse(base)), lx = lv(M.parse(x)), low = lx[0] < lb[0] || (lx[0] === lb[0] && lx[1] <= lb[1]) ? lx : lb;
+    const header = M.parse(x).header.map((h) => (/^FILE_DESCRIPTION\(/i.test(h) && low[2] !== null ? h.replace(/'[^']*'\)$/, low[2] + ')') : h));
+    const plain = M.serialize({ header, entities: want.entities, dataParams: M.parse(base).dataParams, eol });
+    const canon = low[0] >= 4 ? plain : escapeRaw(plain);
     if (want.reborn.length === 0) {
       check('merge(base, ' + name + ', base) = ' + name, a.ok && a.text === canon, firstDiff(a.text, canon));
       check('merge(base, base, ' + name + ') = ' + name, b.ok && b.text === canon, firstDiff(b.text, canon));

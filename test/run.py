@@ -212,6 +212,11 @@ def run_case(folder: Path):
                   'partial.ifc missing' if stated is None else first_diff(p['text'], stated))
 
     check('resolved as in case.json', dumps(r['resolved']) == dumps(info.get('resolved', [])), dumps(r['resolved']))
+    # The inputs' encodings, the output's edition and the strings written again (rules 2.6, 10.2, 10.3).
+    if info.get('stats'):
+        got = {'encodings': {k: r['stats']['encodings'][k]['encoding'] for k in ('base', 'ours', 'theirs')},
+               'edition': r['stats']['edition'], 'reencoded': r['stats']['reencoded']}
+        check('stats as in case.json', dumps(got) == dumps(info['stats']), dumps(got))
 
     # The renumbering and its side, and the largest id: of the three files and of the new ids.
     check('renumbered as in case.json', dumps(r['renumbered']) == dumps(info['renumbered']), dumps(r['renumbered']))
@@ -229,7 +234,7 @@ def run_case(folder: Path):
     # breaks), except where alone() says otherwise.
     eol = M.parse(base).eol
     kinds = lambda r: [f"{k['kind']} {k['section']} #{k['id']} {k['ours']} {k['theirs']}" for k in r['conflicts']]
-    for name, x in (('ours', ours), ('theirs', theirs)):
+    for name, x in () if info.get('forms') else (('ours', ours), ('theirs', theirs)):
         want = alone(M.parse(base), M.parse(x))
         a, b, c = M.merge(base, x, base), M.merge(base, base, x), M.merge(base, x, x)
         if 'file' in want:
@@ -243,10 +248,19 @@ def run_case(folder: Path):
                   kinds(c))
             continue
         model = M.parse(x)
-        canon = M.serialize({'header': model.header, 'entities': want['entities'], 'data_params': M.parse(base).data_params,
+        # The output's edition is the lower of the two (rules 10.2), and below edition 3 raw characters are escaped.
+        def lv(m):
+            f = next((h for h in m.header if h.upper().startswith(b'FILE_DESCRIPTION(')), None)
+            k = None if f is None else re.search(rb"'(\d+);(\d+)'\)$", f)
+            return (int(k.group(1)), int(k.group(2)), k.group(0)[:-1]) if k else (2, 1, None)
+        lb, lx = lv(M.parse(base)), lv(model)
+        low = lx if lx[:2] <= lb[:2] else lb
+        header = [re.sub(rb"'[^']*'\)$", low[2] + b')', h) if h.upper().startswith(b'FILE_DESCRIPTION(') and low[2]
+                  else h for h in model.header]
+        canon = M.serialize({'header': header, 'entities': want['entities'], 'data_params': M.parse(base).data_params,
                              'eol': eol})
         canon = canon.encode('utf-8') if isinstance(canon, str) else canon
-        canon = escape_raw(canon)
+        canon = canon if low[0] >= 4 else escape_raw(canon)
         if not want['reborn']:
             check(f'merge(base, {name}, base) = {name}', a['ok'] and a['text'] == canon, first_diff(a['text'], canon))
             check(f'merge(base, base, {name}) = {name}', b['ok'] and b['text'] == canon, first_diff(b['text'], canon))
@@ -295,6 +309,14 @@ def run_case(folder: Path):
     compare_with_ifcmerge(folder, info, r, eol)
 
     # Bytes in give bytes out; text in gives the same file as text.
+    def utf8(b):
+        try:
+            b.decode('utf-8')
+            return True
+        except UnicodeDecodeError:
+            return False
+    if not (utf8(base) and utf8(ours) and utf8(theirs)):  # the text of a file in another encoding is not its bytes
+        base, ours, theirs = (x.decode('utf-8', 'replace').encode('utf-8') for x in (base, ours, theirs))
     as_text = M.merge(base.decode('utf-8'), ours.decode('utf-8'), theirs.decode('utf-8'), **{**opts, 'partial': True})
     as_bytes = M.merge(base, ours, theirs, **{**opts, 'partial': True})
     same_text = (as_text['text'] is None if as_bytes['text'] is None
@@ -481,6 +503,17 @@ def parser_checks():
         rep = json.loads(report.read_text('utf-8')) if report.exists() else {}
         check('command line: new ids past 15 digits', code == 2 and not out.exists()
               and rep.get('error', {}).get('code') == 'IFCMERGE_RANGE', f'exit {code} {rep}')
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            try:
+                code = cli(names + [str(out), '--encoding', 'ours=klingon'])
+            except SystemExit as e:
+                code = e.code
+        check('command line: unknown encoding', code == 2, f'exit {code}')
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            code = cli(names + [str(out), '--encoding', 'theirs=windows-1250', '--report', str(report)])
+        rep = json.loads(report.read_text('utf-8')) if report.exists() else {}
+        check('command line: --encoding', code == 0 and rep['stats']['encodings']['theirs']['encoding'] == 'windows-1250'
+              and rep['stats']['encodings']['theirs']['certain'], f'exit {code}')
 
     # A hand-built model with a dict of records is accepted.
     hand = {'header': M.parse(sb).header, 'entities': {2: 'IFCB()', 1: 'IFCA(#2)'}, 'data_params': '', 'eol': '\n'}

@@ -861,6 +861,154 @@ add({
   }
 });
 
+// Cases 45 to 52: values written in other forms, encodings and editions (rules 2.6 to 2.8, 5.2, 10.2, 10.3).
+// esc() writes the expected output of a string with raw characters by hand, as 10.3 says for editions 1 and 2.
+const esc = (s) => s.replace(/[^\x00-\x7f]+/g, (run) => '\\X2\\' + Array.from(run, (c) =>
+  c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')).join('') + '\\X0\\');
+// A text in a single-byte encoding: ASCII as it is, and the other characters by the given byte table.
+const bytesOf = (s, table) => Buffer.from(Array.from(s, (c) => {
+  if (c.charCodeAt(0) < 128) return c.charCodeAt(0);
+  if (table[c] === undefined) throw new Error('no byte for ' + c);
+  return table[c];
+}));
+const CP1252 = { 'ä': 0xe4, 'ö': 0xf6, 'å': 0xe5 };
+const CP1250 = { 'ř': 0xf8, 'í': 0xed, 'č': 0xe8, 'ě': 0xec };
+const CP1251 = { 'С': 0xd1, 'т': 0xf2, 'е': 0xe5, 'н': 0xed, 'а': 0xe0, 'П': 0xcf, 'р': 0xf0, 'г': 0xe3, 'о': 0xee,
+  'д': 0xe4, 'к': 0xea };
+const level = (m, v) => { m.header[0] = m.header[0].replace(/'[^']*'\)$/, `'${v}')`); };
+
+add({
+  name: '45-escape-forms',
+  forms: true,
+  stats: { encodings: { base: 'ascii', ours: 'ascii', theirs: 'utf-8' }, edition: '2;1', reencoded: 0 },
+  description: 'Base names wall 1 V\\X\\E4gg 1 and wall 2 V\\S\\dgg 2, two ways of writing Vägg. Theirs writes wall 1\'s name as V\\X2\\00E4\\X0\\gg 1 and wall 2\'s with a raw ä in UTF-8, the same values in other forms, and renames wall 3; ours gives wall 1 a description. A value written in another form is no change (rules 1, 2.8): the names stay as base wrote them, and the two real changes merge (5.2).',
+  build(base) {
+    setAttr(base, 39, 2, "'V\\X\\E4gg 1'");
+    setAttr(base, 49, 2, "'V\\S\\dgg 2'");
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    setAttr(theirs, 39, 2, "'V\\X2\\00E4\\X0\\gg 1'");
+    setAttr(theirs, 49, 2, "'Vägg 2'");
+    setAttr(theirs, 59, 2, "'Wall 3b'");
+    setAttr(ours, 39, 3, "'Ours'");
+    setAttr(exp, 39, 3, "'Ours'");
+    setAttr(exp, 59, 2, "'Wall 3b'");
+    return { base, ours, theirs, expected: exp };
+  }
+});
+
+add({
+  name: '46-windows-1252',
+  stats: { encodings: { base: 'ascii', ours: 'ascii', theirs: 'windows-1252' }, edition: '2;1', reencoded: 2 },
+  description: 'Theirs comes from an older exporter that writes raw bytes in Windows-1252: it renames wall 1 to Vägg 1 and calls the space Förråd, with ä as byte E4, ö as F6 and å as E5; ours renames wall 2. Theirs is read as Windows-1252, scored from its letters (rules 2.6, 2.7), and the output, of edition 1 like the inputs, writes the two strings with \\X2\\ (10.3).',
+  build(base) {
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    setAttr(theirs, 39, 2, "'Vägg 1'");
+    setAttr(theirs, 62, 7, "'Förråd'");
+    setAttr(ours, 49, 2, "'Wall 2b'");
+    setAttr(exp, 39, 2, "'" + esc('Vägg 1') + "'");
+    setAttr(exp, 62, 7, "'" + esc('Förråd') + "'");
+    setAttr(exp, 49, 2, "'Wall 2b'");
+    return { ours, theirs, expected: exp, theirsText: bytesOf(text(theirs), CP1252) };
+  }
+});
+
+add({
+  name: '47-nfc-nfd',
+  forms: true,
+  stats: { encodings: { base: 'ascii', ours: 'ascii', theirs: 'ascii' }, edition: '2;1', reencoded: 0 },
+  description: 'Base calls the space F\\X2\\00F6\\X0\\rr\\X2\\00E5\\X0\\d (Förråd with ö and å as single characters, Unicode NFC); theirs writes it as Fo\\X2\\0308\\X0\\rra\\X2\\030A\\X0\\d, with o and a followed by combining marks (NFD), which is canonically the same text. Ours renames the space to 102. Strings compare in NFC (rules 2.8): theirs changed nothing, and base\'s form stays.',
+  build(base) {
+    setAttr(base, 62, 7, "'F\\X2\\00F6\\X0\\rr\\X2\\00E5\\X0\\d'");
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    setAttr(theirs, 62, 7, "'Fo\\X2\\0308\\X0\\rra\\X2\\030A\\X0\\d'");
+    setAttr(ours, 62, 2, "'102'");
+    setAttr(exp, 62, 2, "'102'");
+    return { base, ours, theirs, expected: exp };
+  }
+});
+
+add({
+  name: '48-number-forms',
+  forms: true,
+  stats: { encodings: { base: 'ascii', ours: 'ascii', theirs: 'ascii' }, edition: '2;1', reencoded: 0 },
+  description: 'Theirs writes numbers and references of base in other forms with the same values: wall 1\'s point as (0.0,0.E0,-0.), its depth 2500. as 2.5E3, the placement\'s references as #030 and #013, and the context\'s dimension 3 as 03. Ours moves wall 2\'s point. Reals compare as binary64 values, integers and references by value (rules 2.8): only ours changed something, and base\'s forms stay.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    theirs.e.set(30, 'IFCCARTESIANPOINT((0.0,0.E0,-0.))');
+    theirs.e.set(36, 'IFCEXTRUDEDAREASOLID(#35,#14,#12,2.5E3)');
+    theirs.e.set(31, 'IFCAXIS2PLACEMENT3D(#030,#12,#013)');
+    setAttr(theirs, 15, 2, '03');
+    ours.e.set(40, 'IFCCARTESIANPOINT((0.,3100.,0.))');
+    exp.e.set(40, 'IFCCARTESIANPOINT((0.,3100.,0.))');
+    return { ours, theirs, expected: exp };
+  }
+});
+
+add({
+  name: '49-lowest-edition',
+  stats: { encodings: { base: 'ascii', ours: 'utf-8', theirs: 'ascii' }, edition: '3;1', reencoded: 1 },
+  description: 'Base and ours are of edition 3 (4;1), and ours renames wall 1 to Vägg 1 with a raw ä in UTF-8, which edition 3 allows. Theirs is of edition 2 (3;1) and renames wall 2. The output follows the lowest edition among the inputs, 3;1, so that every program that reads the inputs reads it (rules 10.2), and writes ours\' name with \\X2\\ (10.3).',
+  build(base) {
+    level(base, '4;1');
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    level(theirs, '3;1');
+    setAttr(ours, 39, 2, "'Vägg 1'");
+    setAttr(theirs, 49, 2, "'Wall 2b'");
+    level(exp, '3;1');
+    setAttr(exp, 39, 2, "'" + esc('Vägg 1') + "'");
+    setAttr(exp, 49, 2, "'Wall 2b'");
+    return { base, ours, theirs, expected: exp };
+  }
+});
+
+add({
+  name: '50-equal-in-other-forms',
+  stats: { encodings: { base: 'ascii', ours: 'ascii', theirs: 'ascii' }, edition: '2;1', reencoded: 0 },
+  description: 'Both sides rename wall 3 to Vägg 3, ours as V\\X\\E4gg 3 and theirs as V\\S\\dgg 3, and both make its depth 3000, ours as 3000. and theirs as 3.E3. Equal changes in different texts are no conflict, and the result is written in the fixed form (rules 5.2, 10.3): the ä as \\X2\\00E4\\X0\\ and the depth as 3000.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    setAttr(ours, 59, 2, "'V\\X\\E4gg 3'");
+    setAttr(theirs, 59, 2, "'V\\S\\dgg 3'");
+    ours.e.set(56, 'IFCEXTRUDEDAREASOLID(#55,#14,#12,3000.)');
+    theirs.e.set(56, 'IFCEXTRUDEDAREASOLID(#55,#14,#12,3.E3)');
+    setAttr(exp, 59, 2, "'V\\X2\\00E4\\X0\\gg 3'");
+    exp.e.set(56, 'IFCEXTRUDEDAREASOLID(#55,#14,#12,3000.)');
+    return { ours, theirs, expected: exp };
+  }
+});
+
+add({
+  name: '51-windows-1250',
+  stats: { encodings: { base: 'ascii', ours: 'ascii', theirs: 'windows-1250' }, edition: '2;1', reencoded: 2 },
+  description: 'Theirs is written in Windows-1250 by an older exporter and renames wall 1 to Příčka 1 and wall 2 to Stěna 2 in Czech; ours renames wall 3. In Windows-1252 the same bytes would read as Pøíèka and Stìna, letters that no one language has together; in Windows-1250 they are Czech, so the score chooses it (rules 2.7), and the output writes both names with \\X2\\ (10.3).',
+  build(base) {
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    setAttr(theirs, 39, 2, "'Příčka 1'");
+    setAttr(theirs, 49, 2, "'Stěna 2'");
+    setAttr(ours, 59, 2, "'Wall 3b'");
+    setAttr(exp, 39, 2, "'" + esc('Příčka 1') + "'");
+    setAttr(exp, 49, 2, "'" + esc('Stěna 2') + "'");
+    setAttr(exp, 59, 2, "'Wall 3b'");
+    return { ours, theirs, expected: exp, theirsText: bytesOf(text(theirs), CP1250) };
+  }
+});
+
+add({
+  name: '52-windows-1251',
+  stats: { encodings: { base: 'ascii', ours: 'ascii', theirs: 'windows-1251' }, edition: '2;1', reencoded: 2 },
+  description: 'Theirs is written in Windows-1251 and renames wall 1 to Стена 1 and wall 2 to Перегородка 2 in Russian; ours renames wall 3. Read as a Latin encoding the bytes give letters of no one language, and read as KOI8-R they give words that switch from lower to upper case; in Windows-1251 they are Russian words, so the score chooses it (rules 2.7), and the output writes both names with \\X2\\ (10.3).',
+  build(base) {
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    setAttr(theirs, 39, 2, "'Стена 1'");
+    setAttr(theirs, 49, 2, "'Перегородка 2'");
+    setAttr(ours, 59, 2, "'Wall 3b'");
+    setAttr(exp, 39, 2, "'" + esc('Стена 1') + "'");
+    setAttr(exp, 49, 2, "'" + esc('Перегородка 2') + "'");
+    setAttr(exp, 59, 2, "'Wall 3b'");
+    return { ours, theirs, expected: exp, theirsText: bytesOf(text(theirs), CP1251) };
+  }
+});
+
 // What ifcmerge does with each case, as its reference results show (corpus/README.md), and why we differ where we do.
 const IFCMERGE = {
   '09-renumber-references': 'ifcmerge also rewrites #77 inside a string (\'Next to #77\' becomes \'Next to #86\'). Strings are data and are never rewritten (rules 4.3).',
@@ -884,7 +1032,9 @@ const IFCMERGE = {
 // Cases without a reference result from ifcmerge, and why.
 const NO_REFERENCE = {
   '22-id-floor': 'ifcmerge has no id floor, so it cannot be run on this case as it is meant.',
-  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.'
+  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.',
+  ...Object.fromEntries(['45-escape-forms', '46-windows-1252', '47-nfc-nfd', '48-number-forms', '49-lowest-edition',
+    '50-equal-in-other-forms', '51-windows-1250', '52-windows-1251'].map((n) => [n, 'The reference result is not yet made.']))
 };
 
 fs.mkdirSync(OUT, { recursive: true });
@@ -904,6 +1054,10 @@ for (const c of cases) {
   if (r.resolved) info.resolved = r.resolved;
   Object.assign(info, { renumbered: c.renumbered || [], ifcmerge });
   if (c.options) info.options = c.options;
+  // What the result says of the inputs' encodings, the output's edition and the strings written again (rules 13);
+  // forms: values written in other forms, which the checks of merge(base, x, base) = x do not cover.
+  if (c.stats) info.stats = c.stats;
+  if (c.forms) info.forms = true;
   fs.writeFileSync(path.join(dir, 'case.json'), JSON.stringify(info, null, 2) + '\n');
   const expPath = path.join(dir, 'expected.ifc');
   if (merged) fs.writeFileSync(expPath, text(r.expected));

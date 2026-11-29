@@ -1,0 +1,21 @@
+{
+  "name": "45-escape-forms",
+  "description": "Base names wall 1 V\\X\\E4gg 1 and wall 2 V\\S\\dgg 2, two ways of writing Vägg. Theirs writes wall 1's name as V\\X2\\00E4\\X0\\gg 1 and wall 2's with a raw ä in UTF-8, the same values in other forms, and renames wall 3; ours gives wall 1 a description. A value written in another form is no change (rules 1, 2.8): the names stay as base wrote them, and the two real changes merge (5.2).",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "The reference result is not yet made."
+  },
+  "stats": {
+    "encodings": {
+      "base": "ascii",
+      "ours": "ascii",
+      "theirs": "utf-8"
+    },
+    "edition": "2;1",
+    "reencoded": 0
+  },
+  "forms": true
+}

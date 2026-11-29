@@ -22,7 +22,7 @@ import os
 import sys
 import tempfile
 
-from .core import MAX_ID, VERSION, ParseError, merge, parse_input, share_statements
+from .core import ENCODING_NAMES, MAX_ID, VERSION, ParseError, merge, parse_input, share_statements
 
 EXIT_MERGED, EXIT_CONFLICTS, EXIT_ERROR = 0, 1, 2
 
@@ -41,6 +41,8 @@ def _arguments(argv):
                    help='report differing owner histories as conflicts instead of resolving them')
     p.add_argument('--id-floor', type=int, default=0, metavar='N',
                    help='give out new ids above N, the largest id that an earlier version of the file has had')
+    p.add_argument('--encoding', action='append', default=[], metavar='INPUT=NAME',
+                   help='the encoding of base, ours or theirs, for example ours=windows-1250 (rules 2.6); once per input')
     p.add_argument('--partial', action='store_true',
                    help='write the merged file also when there are conflicts, each resolved to base (exit code 1)')
     p.add_argument('--report', metavar='FILE', help='write the JSON report to FILE instead of standard output')
@@ -48,6 +50,12 @@ def _arguments(argv):
     args = p.parse_args(argv)
     if args.id_floor > MAX_ID:
         p.error(f'--id-floor must be at most {MAX_ID}')
+    args.encodings = {}
+    for item in args.encoding:
+        key, _, name = item.partition('=')
+        if key not in ('base', 'ours', 'theirs') or name not in ENCODING_NAMES:
+            p.error(f'--encoding takes base, ours or theirs = one of {", ".join(ENCODING_NAMES)}')
+        args.encodings[key] = name
     return args
 
 
@@ -94,7 +102,7 @@ def main(argv=None) -> int:
         except OSError as e:
             return _fail(args, 'IFCMERGE_IO', f'{name}: cannot read {getattr(args, name)}: {e.strerror or e}', name)
         try:
-            model = parse_input(text, name)  # each text is let go as soon as it is read into a model
+            model = parse_input(text, name, args.encodings.get(name))  # each text is let go once it is read
             models.append(share_statements(model, models[0]) if models else model)
         except ParseError as e:
             return _fail(args, e.code, str(e), e.input, e.line)

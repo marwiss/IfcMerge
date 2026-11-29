@@ -1,0 +1,20 @@
+{
+  "name": "51-windows-1250",
+  "description": "Theirs is written in Windows-1250 by an older exporter and renames wall 1 to Příčka 1 and wall 2 to Stěna 2 in Czech; ours renames wall 3. In Windows-1252 the same bytes would read as Pøíèka and Stìna, letters that no one language has together; in Windows-1250 they are Czech, so the score chooses it (rules 2.7), and the output writes both names with \\X2\\ (10.3).",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "The reference result is not yet made."
+  },
+  "stats": {
+    "encodings": {
+      "base": "ascii",
+      "ours": "ascii",
+      "theirs": "windows-1250"
+    },
+    "edition": "2;1",
+    "reencoded": 2
+  }
+}

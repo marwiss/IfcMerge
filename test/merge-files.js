@@ -18,7 +18,7 @@ const M = ctx.IfcMerge;
 
 let r;
 try {
-  r = M.merge(fs.readFileSync(base, 'utf8'), fs.readFileSync(ours, 'utf8'), fs.readFileSync(theirs, 'utf8'), { chunks: true });
+  r = M.merge(fs.readFileSync(base), fs.readFileSync(ours), fs.readFileSync(theirs), { chunks: true });
 } catch (e) {
   process.stdout.write(JSON.stringify({ ok: false, error: { message: e.message, input: e.input || null, line: e.line || null } }) + '\n');
   process.exit(2);

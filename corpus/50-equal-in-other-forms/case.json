@@ -1,0 +1,20 @@
+{
+  "name": "50-equal-in-other-forms",
+  "description": "Both sides rename wall 3 to Vägg 3, ours as V\\X\\E4gg 3 and theirs as V\\S\\dgg 3, and both make its depth 3000, ours as 3000. and theirs as 3.E3. Equal changes in different texts are no conflict, and the result is written in the fixed form (rules 5.2, 10.3): the ä as \\X2\\00E4\\X0\\ and the depth as 3000.",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "The reference result is not yet made."
+  },
+  "stats": {
+    "encodings": {
+      "base": "ascii",
+      "ours": "ascii",
+      "theirs": "ascii"
+    },
+    "edition": "2;1",
+    "reencoded": 0
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "49-lowest-edition",
+  "description": "Base and ours are of edition 3 (4;1), and ours renames wall 1 to Vägg 1 with a raw ä in UTF-8, which edition 3 allows. Theirs is of edition 2 (3;1) and renames wall 2. The output follows the lowest edition among the inputs, 3;1, so that every program that reads the inputs reads it (rules 10.2), and writes ours' name with \\X2\\ (10.3).",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "The reference result is not yet made."
+  },
+  "stats": {
+    "encodings": {
+      "base": "ascii",
+      "ours": "utf-8",
+      "theirs": "ascii"
+    },
+    "edition": "3;1",
+    "reencoded": 1
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "47-nfc-nfd",
+  "description": "Base calls the space F\\X2\\00F6\\X0\\rr\\X2\\00E5\\X0\\d (Förråd with ö and å as single characters, Unicode NFC); theirs writes it as Fo\\X2\\0308\\X0\\rra\\X2\\030A\\X0\\d, with o and a followed by combining marks (NFD), which is canonically the same text. Ours renames the space to 102. Strings compare in NFC (rules 2.8): theirs changed nothing, and base's form stays.",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "The reference result is not yet made."
+  },
+  "stats": {
+    "encodings": {
+      "base": "ascii",
+      "ours": "ascii",
+      "theirs": "ascii"
+    },
+    "edition": "2;1",
+    "reencoded": 0
+  },
+  "forms": true
+}
