@@ -17,6 +17,80 @@ two versions with the same behaviour, JavaScript for the browser and Python for 
 and checked against the same corpus and against each other. The corpus has been run through ifcmerge as a black box:
 of the 42 cases it has been run on, 25 agree with it and 17 differ on purpose, each with its reason.
 
+## How the merge works
+
+[`docs/rules.md`](docs/rules.md) is the contract between the two versions and is complete enough to implement from. In
+short:
+
+- **Reading** (2): files are read as ISO 10303-21 says, statement by statement, so a record may span lines, and
+  whitespace, comments and line breaks are no changes. Ids have at most 15 digits, so that both versions hold them
+  exactly. A file that does not read is an error with its line, never a conflict.
+- **Matching** (3): `#n` in base, ours and theirs is the same instance. Each side has it unchanged, changed, deleted or
+  added.
+- **Additions** (4): when both sides added instances, the additions of one side (ours by default) get new ids above
+  every id in use, and references to them are rewritten. Identical additions on both sides are written once. An id
+  floor from the caller keeps new ids above ids that earlier versions used, and guards for STEP ids, which some
+  applications keep in the file, are honoured.
+- **Changes** (5): a record changed on one side is taken. When both sides changed it, the attributes merge one by one,
+  and two different changes to one attribute are a conflict. Attributes that the IFC schema declares as sets of
+  members (of relationships, property and quantity sets, layer assignments and the property sets of types) merge as
+  sets, with tables generated from buildingSMART's EXPRESS schemas for IFC2X3, IFC4 and IFC4X3. Owner history
+  resolves to the side that keeps its ids. A record whose GlobalId changes on one side is a conflict, because it reads
+  as another object on the same id.
+- **Deletions** (6, 7): a record deleted on one side and changed on the other is a conflict, and so is a reference,
+  changed or added on one side, to an instance the other side deleted.
+- **Header** (8): header records merge attribute by attribute like instances. A different `FILE_SCHEMA` on a side is a
+  conflict on the whole file.
+- **Conflicts** (9): every conflict is reported in a fixed form, with the kind, the id, the class, the attribute index
+  and its name from the schema, the three values and who deleted what. A side that was written anew with other ids, or
+  in another schema, gives one conflict on the whole file instead of many. Two records with one GlobalId from
+  different sides are a conflict, and a delete-modify conflict says which records would share the GlobalId if the
+  changed record were kept. On request the output is written anyway, with every conflict resolved to base.
+- **Output** (10): canonical records, one per line, in ascending id order, with base's line breaks. The result depends
+  only on the inputs and the options, and swapping ours and theirs gives the same file.
+
+## Compared with ifcmerge
+
+The method comes from ifcmerge by Bruno Postle
+([github.com/brunopostle/ifcmerge](https://github.com/brunopostle/ifcmerge)), as its README and whitepaper describe it:
+instances are matched by id, compared attribute by attribute, the additions of one side are renumbered so that they do
+not collide, and lists of relationship members can merge as sets. IfcMerge is an independent implementation of that
+method, written from those two documents alone. No code, tests or test files of ifcmerge were read or copied; the rules
+are written in our own words, the code is our own, and the corpus is made for this repository.
+
+What IfcMerge adds to the method:
+
+- **Two versions with one behaviour**: a dependency-free JavaScript library for browsers and Web Workers, and a Python
+  package with a command line that works as a git merge driver. A cross-check runs both on the corpus and on random
+  cases and requires the same bytes, conflicts and errors.
+- **A written contract and a corpus**: the rules in `docs/rules.md` and 44 cases with expected results, 42 of them
+  with ifcmerge's own result next to ours.
+- **A conflict report for a program to show and resolve**: attribute names from the schema, who deleted what, the
+  records a kept change would duplicate a GlobalId with, resolved conflicts listed apart, and an optional partial
+  output with every conflict resolved to base.
+- **Safeguards for files that are no edit in place**: one conflict for a side written anew or in another schema, and
+  conflicts for GlobalIds that change or are duplicated.
+- **Ids**: an id floor from the caller, guards for STEP ids, identical additions written once, and a limit on ids.
+
+Where the two give different results, `docs/rules.md` section 12 lists each case and why ours differs. The most
+important ones:
+
+- records over several lines, and whitespace or comments, are read as ISO 10303-21 allows instead of as changes;
+- header changes on one side are kept, and two different changes to one header attribute are a conflict;
+- an addition made the same way on both sides is written once, not twice with the same GlobalId;
+- references inside strings are data and are not rewritten when ids are renumbered;
+- two different changes to a complex record are a conflict instead of a lost instance;
+- a guard for STEP ids is never moved, and only the highest one is written;
+- a side written anew, a schema change, a GlobalId changed on one side and two records with one GlobalId are
+  conflicts;
+- a class change that keeps the GlobalId is taken as the same object, and attributes that the schema declares as
+  membership sets merge as sets.
+
+Where it is sound, IfcMerge follows ifcmerge's results: the renumbering, the order of merged sets, owner history
+resolved to the side that keeps its ids, references to deleted instances, and the output form. Its reports number
+attributes from 0 and show values as written in each file; the test runners map one report onto the other when they
+compare.
+
 ## Contents
 
 | path | what |
@@ -94,7 +168,8 @@ memory); the outputs are the same byte for byte.
 The method follows the whitepaper of ifcmerge by Bruno Postle (github.com/brunopostle/ifcmerge, `docs/whitepaper.rst`)
 and that project's README. Only those two documents were read. No code, tests or test files of ifcmerge were read or
 taken. The rules are written in our own words, the code is our own, and the corpus is made for this repository.
-ifcmerge itself is only run as a black box, in a separate project, to produce reference results for the corpus.
+ifcmerge itself is only run as a black box, in a separate project, to produce reference results for the corpus, and
+only its outputs (`reference.ifc` or `reference.txt` in each case folder) come into this repository.
 
 ## Licence
 
