@@ -96,16 +96,17 @@ write all others with the backslash sequences of 2.3, and edition 3 (2016) reads
 still write raw bytes from 0x80 in another encoding, mostly Windows-1252. The merge reads a file given as bytes, decides
 its encoding per file in this order, and decodes its text with it (corpus cases 46, 51, 52):
 
-1. **Given**: the option `encodings` names the encoding of that input (13). Bytes that are not valid in it decode to
-   U+FFFD.
+1. **Given**: the option `encodings` names the encoding of that input (13).
 2. **ASCII**: no byte from 0x80 outside comments.
 3. **UTF-8**: every byte from 0x80 outside comments is part of a well-formed UTF-8 sequence (no overlong forms, no
    surrogates, nothing above U+10FFFF).
 4. **Scored**: otherwise a single-byte encoding is chosen from the list of 2.7, by the score there. A string that is
    well-formed UTF-8 with at least one byte from 0x80 is still decoded as UTF-8, and the file is reported as mixed.
 
-A UTF-8 byte order mark at the start is skipped (2.1). The result names the encoding of each input, whether it was
-certain (given, ASCII or UTF-8) or scored, and whether the file was mixed (13). A file given as text (a JavaScript or
+A byte that is not valid in the encoding chosen, given or scored, decodes to U+FFFD, and the output then holds U+FFFD
+where the byte was (10.3). The result counts such bytes per input, so that a caller can refuse a merge that would lose
+characters. A UTF-8 byte order mark at the start is skipped (2.1). The result names the encoding of each input, whether
+it was certain (given, ASCII or UTF-8) or scored, and whether the file was mixed (13). A file given as text (a JavaScript or
 Python string) is already decoded, and is reported as ASCII or UTF-8 as its text would be in UTF-8.
 
 ### 2.7 Scoring single-byte encodings
@@ -142,7 +143,8 @@ replaced, and everything else kept:
   to `\X0\` gives UTF-16 code units (a surrogate pair is one character, a lone surrogate U+FFFD), and `\X4\` with
   groups of eight hex digits gives code points (above U+10FFFF: U+FFFD). Hex digits may be upper or lower case. A
   backslash that begins none of these stands for itself. NFC uses the tables of Unicode 16.0, which
-  `tools/text_tables.py` writes into both versions (corpus cases 45, 47).
+  `tools/text_tables.py` writes into both versions with the notice of the Unicode License v3 for the data derived from
+  the Unicode Character Database (corpus cases 45, 47).
 - **Integers** (`[+-]digits` not followed by `.`): the number in decimal, without sign for zero and without leading
   zeros (`+007` is `7`).
 - **Reals** (`[+-]digits.digits` with an optional `E[+-]digits`): with the mantissa's leading and trailing zeros
@@ -608,9 +610,9 @@ compares conflicts.
   unknown name throws a `RangeError`), `chunks` (default false: when true, the output comes as `chunks`, an array of
   strings, or of `Uint8Array`s when base was bytes, to write in turn or to pass to a Blob, and `text` is null). `text`
   is a `Uint8Array` in UTF-8 when base was given as bytes, and a string otherwise.
-- `stats.encodings` has for `base`, `ours` and `theirs` an object `{encoding, certain, mixed}`: the encoding the input
-  was read with (`ascii`, `utf-8` or a name of 2.7 or above), whether it was given or certain (2.6, steps 1 to 3) and
-  whether strings in UTF-8 were found in a scored file. `stats.edition` is the output's implementation level (10.2) or
+- `stats.encodings` has for `base`, `ours` and `theirs` an object `{encoding, certain, mixed, replaced}`: the encoding
+  the input was read with (`ascii`, `utf-8` or a name of 2.7 or above), whether it was given or certain (2.6, steps 1
+  to 3), whether strings in UTF-8 were found in a scored file, and the number of bytes that decoded to U+FFFD. `stats.edition` is the output's implementation level (10.2) or
   `null`, and `stats.reencoded` the number of strings written with `\X2\` or `\X4\` because of the edition (10.3).
 - `renumbered` is the renumbering of 4.2 as pairs `[old id, new id]`, one for every addition of the renumbered side,
   in ascending order, also where the new id happens to be the old one (corpus case 29), and empty when nothing is
