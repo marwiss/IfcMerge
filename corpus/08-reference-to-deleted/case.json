@@ -14,7 +14,8 @@
       "base": null,
       "ours": null,
       "theirs": "(#49)",
-      "deletedBy": "ours"
+      "deletedBy": "ours",
+      "duplicateIfKept": null
     }
   ],
   "renumbered": [],

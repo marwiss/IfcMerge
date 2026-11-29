@@ -7,7 +7,8 @@
 # The merges are every corpus case under several options and with the sides swapped, and `count` random cases made
 # here with a seeded generator: a corpus file as base, edited on each side (changed attributes, deletions, additions
 # with colliding ids, members added to and removed from lists of references, new owner histories, type changes, header
-# changes with characters on both sides of U+FFFF, guards for STEP ids, copies of objects with their GlobalId, some
+# changes with characters on both sides of U+FFFF, guards for STEP ids, copies of objects with their GlobalId, objects
+# deleted and written anew with it, some
 # edits made on both sides, a side written anew with other ids), and written with different line breaks, order,
 # whitespace and comments.
 # Some cases have sparse ids, and some are damaged so that they do not read. --keep leaves the files for inspection.
@@ -131,6 +132,10 @@ def make_edits(rng, model, hot, count, next_id, tag):
                 rec = "IFCDOCUMENTREFERENCE($,'%s','StepIdGuard',$,$)" % value
             elif r < 0.24 and with_gid:  # a copy of an object with its GlobalId, which both sides may make
                 rec = ents[rng.choice(with_gid[:3])]
+            elif r < 0.30 and with_gid:  # an object deleted and written anew with its GlobalId (rules 9.1, 9.6)
+                old = rng.choice(with_gid[:3])
+                edits.append(('delete', old))
+                rec = ents[old].replace(',', ",'Anew',", 1) if rng.random() < 0.5 else ents[old]
             edits.append(('add', id_, rec))
             added.append(id_)
         elif k < 0.82 and ids:
@@ -369,7 +374,7 @@ def main() -> int:
             print('node test/cross.js failed:\n' + p.stderr)
             return 2
         js = json.loads((tmp / 'results.json').read_text('utf-8'))
-        failures = named = 0
+        failures = named = kept = 0
         kinds = {}
         seen = {'merged': 0, 'conflicts': 0, 'partial': 0, 'error': 0, 'renumbered': 0, 'resolved': 0, 'setMerges': 0}
         for i, job in enumerate(jobs):
@@ -395,6 +400,7 @@ def main() -> int:
             for c in py['conflicts']:
                 kinds[c['kind']] = kinds.get(c['kind'], 0) + 1
                 named += c['attributeName'] is not None
+                kept += c['duplicateIfKept'] is not None
             for k in ('renumbered', 'resolved', 'setMerges'):
                 seen[k] += 1 if py['stats'][k] else 0
         print(f'{len(jobs)} merges ({corpus_jobs} from the corpus, {args.count} random with seed {args.seed}): '
@@ -402,7 +408,7 @@ def main() -> int:
               f'{seen["error"]} did not read; {seen["renumbered"]} renumbered, {seen["setMerges"]} merged sets, '
               f'{seen["resolved"]} resolved owner histories')
         print('conflicts by kind: ' + ', '.join(f'{k} {n}' for k, n in sorted(kinds.items()))
-              + f'; {named} with an attribute name')
+              + f'; {named} with an attribute name, {kept} with duplicateIfKept')
         print(f'{failures} differences between JavaScript and Python')
         if failures and not args.keep:
             print('run again with --keep to inspect the files')

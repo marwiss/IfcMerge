@@ -1957,7 +1957,7 @@ def _conflict(kind, section, id_, entity, attribute, ref, base, ours, theirs, de
         deleted_by = 'ours' if ours is None else 'theirs'
     return {'kind': kind, 'section': section, 'id': id_ if section == 'data' else _str(id_), 'entity': _str(entity),
             'attribute': attribute, 'attributeName': name, 'ref': ref, 'base': _str(base), 'ours': _str(ours), 'theirs': _str(theirs),
-            'deletedBy': deleted_by}
+            'deletedBy': deleted_by, 'duplicateIfKept': None}
 
 
 def _conflict_key(c):
@@ -2421,6 +2421,18 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
     twins.sort(key=itemgetter(0, 1, 2))
     for hi, lo, _, orec, trec in twins:
         conflicts.append(_conflict('duplicate-globalid', 'data', hi, None, 0, lo, None, orec, trec))
+    # A changed record in a delete-modify conflict is not in the result. The records of the deleting side that would
+    # share its GlobalId if it were kept are named, as 9.6 would count them (rules 9.1).
+    kept_raw = {id_: t_raw if o_raw is None else o_raw for id_, _, o_raw, t_raw in conflict_records}
+    for c in conflicts:
+        if c['kind'] != 'delete-modify' or c['section'] != 'data':
+            continue
+        g = gid_of(kept_raw[c['id']])
+        found = None if g is None else by_side[0 if c['deletedBy'] == 'ours' else 1].get(g)
+        if found:
+            gid = g[1:-1].decode('ascii')
+            c['duplicateIfKept'] = sorted(({'id': i, 'side': c['deletedBy'], 'globalId': gid} for i, _ in found),
+                                          key=itemgetter('id'))
 
     # 5. Header (rules 8).
     hb_keys, hb = keyed(B.header)

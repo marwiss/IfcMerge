@@ -14,7 +14,8 @@
       "base": "(2000.,100.)",
       "ours": "(2000.,150.)",
       "theirs": "(2100.,100.)",
-      "deletedBy": null
+      "deletedBy": null,
+      "duplicateIfKept": null
     }
   ],
   "renumbered": [],

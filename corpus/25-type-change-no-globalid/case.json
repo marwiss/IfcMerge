@@ -14,7 +14,8 @@
       "base": "IFCCARTESIANPOINT((2000.,100.))",
       "ours": "IFCDIRECTION((1.,0.))",
       "theirs": "IFCCARTESIANPOINT((2000.,100.))",
-      "deletedBy": null
+      "deletedBy": null,
+      "duplicateIfKept": null
     }
   ],
   "renumbered": [],

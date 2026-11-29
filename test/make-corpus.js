@@ -119,10 +119,12 @@ const NAMES = {
 };
 
 // deletedBy: for a reference to a deleted entity it is stated per case; for delete-modify it is the side without a value.
-const conflict = (kind, id, entity, attribute, base, ours, theirs, ref = null, deletedBy = null, section = 'data') =>
+const conflict = (kind, id, entity, attribute, base, ours, theirs, ref = null, deletedBy = null, section = 'data',
+  duplicateIfKept = null) =>
   ({ kind, section, id, entity, attribute,
     attributeName: entity === null || attribute === null ? null : NAMES[entity][attribute],
-    ref, base, ours, theirs, deletedBy: kind === 'delete-modify' ? (ours === null ? 'ours' : 'theirs') : deletedBy });
+    ref, base, ours, theirs, deletedBy: kind === 'delete-modify' ? (ours === null ? 'ours' : 'theirs') : deletedBy,
+    duplicateIfKept });
 
 /** The renumbering of the ids from .. to, to first and upwards, as the pairs [old id, new id]. */
 const pairs = (from, to, first) => Array.from({ length: to - from + 1 }, (_, i) => [from + i, first + i]);
@@ -804,7 +806,7 @@ add({
 
 add({
   name: '42-replaced-with-same-globalid',
-  description: 'Ours renames wall 2 (#49); theirs deletes it and adds a new wall #77 with the same GlobalId on the same placement and shape, as a tool that writes an element anew. Deleted on one side and changed on the other is a conflict, and a record in conflict is not in the result, so the new wall makes no duplicate GlobalId conflict. A caller that keeps ours\' wall 2 must check its GlobalId against the additions (rules 9.6).',
+  description: 'Ours renames wall 2 (#49); theirs deletes it and adds a new wall #77 with the same GlobalId on the same placement and shape, as a tool that writes an element anew. Deleted on one side and changed on the other is a conflict, and a record in conflict is not in the result, so the new wall makes no duplicate GlobalId conflict. The conflict names the new wall in duplicateIfKept instead: keeping ours\' wall 2 would leave two walls with one GlobalId (rules 9.1, 9.6).',
   build(base) {
     const ours = clone(base), theirs = clone(base);
     setAttr(ours, 49, 2, "'Wall 2b'");
@@ -815,7 +817,8 @@ add({
     const part = clone(theirs);
     part.e.set(49, base.e.get(49));
     return { ours, theirs, partial: part,
-      conflicts: [conflict('delete-modify', 49, 'IFCWALL', null, base.e.get(49), ours.e.get(49), null)] };
+      conflicts: [conflict('delete-modify', 49, 'IFCWALL', null, base.e.get(49), ours.e.get(49), null, null, null, 'data',
+        [{ id: 77, side: 'theirs', globalId: guid(9) }])] };
   }
 });
 

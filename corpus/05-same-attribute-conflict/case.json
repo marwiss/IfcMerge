@@ -14,7 +14,8 @@
       "base": "'Wall 3'",
       "ours": "'Wall 3 north'",
       "theirs": "'Wall 3 south'",
-      "deletedBy": null
+      "deletedBy": null,
+      "duplicateIfKept": null
     }
   ],
   "renumbered": [],

@@ -14,7 +14,8 @@
       "base": "('ViewDefinition [DesignTransferView]')",
       "ours": "('ViewDefinition [ReferenceView]')",
       "theirs": "('ViewDefinition [CoordinationView]')",
-      "deletedBy": null
+      "deletedBy": null,
+      "duplicateIfKept": null
     }
   ],
   "renumbered": [],

@@ -16,6 +16,7 @@
       "ours": "#77",
       "theirs": "#77",
       "deletedBy": null,
+      "duplicateIfKept": null,
       "chosen": "theirs"
     }
   ],

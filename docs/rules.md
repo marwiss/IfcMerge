@@ -337,6 +337,7 @@ Each conflict is an object with exactly these fields:
 | `ref` | the referenced deleted id for `reference-to-deleted`, the smaller of the two ids for `duplicate-globalid`, else `null` |
 | `base`, `ours`, `theirs` | the canonical text of the attribute (or whole record) in each file, `null` where absent |
 | `deletedBy` | `ours`, `theirs` or `both`: who deleted, for `delete-modify` and `reference-to-deleted`; else `null` |
+| `duplicateIfKept` | for `delete-modify` in the data: the records of the deleting side that would have the same GlobalId as the changed record if it were kept, those that 9.6 would count with it, as a list of `{id, side, globalId}` in ascending `id`, with `id` as written in that side's file and `side` that side (corpus case 42); `null` when there are none, and for every other kind |
 
 What each side did follows from the kind:
 
@@ -404,8 +405,8 @@ began with the same GlobalId in base: the other side kept that record, so its ow
 41). A changed record keeps base's GlobalId (5.1), so of the changed records only one that had none in base can take
 part in this conflict. A record in conflict is not in the result and takes no part either: when one side changes a
 record and the other deletes it and adds a new one with the same GlobalId, the conflict is `delete-modify` alone
-(corpus case 42), and a caller that resolves it by keeping the changed record checks its GlobalId against the
-additions.
+(corpus case 42). Its `duplicateIfKept` (9.1) names the new record, since keeping the changed record would make the
+duplicate.
 
 ## 10. Output
 

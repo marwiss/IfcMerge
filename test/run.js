@@ -34,6 +34,7 @@ function conflictSet(list, swap) {
     if (swap) {
       x.ours = c.theirs; x.theirs = c.ours;
       if (c.deletedBy === 'ours' || c.deletedBy === 'theirs') x.deletedBy = c.deletedBy === 'ours' ? 'theirs' : 'ours';
+      if (c.duplicateIfKept) x.duplicateIfKept = c.duplicateIfKept.map((d) => Object.assign({}, d, { side: d.side === 'ours' ? 'theirs' : 'ours' }));
     }
     return json(x);
   }).sort();

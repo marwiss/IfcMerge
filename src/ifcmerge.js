@@ -2053,7 +2053,7 @@
       return r;
     };
     const fileConflict = (section, why, onOurs) => ({ kind: 'file', section, id: null, entity: null, attribute: null,
-      attributeName: null, ref: null, base: null, ours: onOurs ? why : null, theirs: onOurs ? null : why, deletedBy: null });
+      attributeName: null, ref: null, base: null, ours: onOurs ? why : null, theirs: onOurs ? null : why, deletedBy: null, duplicateIfKept: null });
 
     // A side whose FILE_SCHEMA differs from base's holds data of another schema (rules 8, 9.5).
     const schemaOf = (m) => m.header.find((h) => upper(typeOf(h) || '') === 'FILE_SCHEMA') || null;
@@ -2095,7 +2095,7 @@
       if (bs === null || os === null || ts === null || bs.type !== os.type || bs.type !== ts.type ||
         bs.attrs.length !== os.attrs.length || bs.attrs.length !== ts.attrs.length || otherGid()) {
         addConflict({ kind: 'entity', section, id, entity: typeOf(b), attribute: null, attributeName: null, ref: null,
-          base: b, ours: oRaw, theirs: tRaw, deletedBy: null });
+          base: b, ours: oRaw, theirs: tRaw, deletedBy: null, duplicateIfKept: null });
         return partial ? b : null;
       }
       const n = bs.attrs.length, attrs = new Array(n);
@@ -2119,11 +2119,11 @@
           attrs[i] = renumberOurs ? ti : oi;
           resolved.push({ kind: 'owner-history', section, id, entity: bs.type, attribute: i,
             attributeName: nameOf(section, bs.type, i), ref: null, base: bi, ours: oAttrs[i], theirs: tAttrs[i],
-            deletedBy: null, chosen: renumberOurs ? 'theirs' : 'ours' });
+            deletedBy: null, duplicateIfKept: null, chosen: renumberOurs ? 'theirs' : 'ours' });
           continue;
         }
         addConflict({ kind: 'attribute', section, id, entity: bs.type, attribute: i, attributeName: nameOf(section, bs.type, i),
-          ref: null, base: bi, ours: oAttrs[i], theirs: tAttrs[i], deletedBy: null });
+          ref: null, base: bi, ours: oAttrs[i], theirs: tAttrs[i], deletedBy: null, duplicateIfKept: null });
         conflict = true;
         attrs[i] = bi;
       }
@@ -2191,7 +2191,7 @@
         if (!(o === undefined ? tc : oc)) { decision[i] = DELETED; deletions++; continue; }
         addConflict({ kind: 'delete-modify', section: 'data', id, entity: typeOf(b), attribute: null, attributeName: null,
           ref: null, base: b, ours: oRaw === undefined ? null : oRaw, theirs: tRaw === undefined ? null : tRaw,
-          deletedBy: oRaw === undefined ? 'ours' : 'theirs' });
+          deletedBy: oRaw === undefined ? 'ours' : 'theirs', duplicateIfKept: null });
         conflictRecords.push({ id, b, o: oRaw === undefined ? null : oRaw, t: tRaw === undefined ? null : tRaw });
         decision[i] = partial ? BASE : EXCLUDED;
         if (partial) { kept++; touched.push(i); }
@@ -2204,7 +2204,7 @@
       const one = !oc ? tRaw : !tc ? oRaw : null;
       if (one !== null && reborn(b, one)) {
         addConflict({ kind: 'entity', section: 'data', id, entity: typeOf(b), attribute: null, attributeName: null,
-          ref: null, base: b, ours: oRaw, theirs: tRaw, deletedBy: null });
+          ref: null, base: b, ours: oRaw, theirs: tRaw, deletedBy: null, duplicateIfKept: null });
         conflictRecords.push({ id, b, o: oRaw, t: tRaw });
         if (partial) decision[i] = BASE; else { decision[i] = EXCLUDED; kept--; touched.pop(); }
         continue;
@@ -2275,7 +2275,7 @@
         const byOurs = indexOf(SO, ref) < 0, byTheirs = indexOf(ST, ref) < 0;
         conflicts.push({ kind: 'reference-to-deleted', section: 'data', id: v.id, entity: typeOf(rec), attribute: attr,
           attributeName: nameOf('data', typeOf(rec), attr), ref, base: attrOf(v.b, attr), ours: attrOf(v.o, attr), theirs: attrOf(v.t, attr),
-          deletedBy: byOurs && byTheirs ? 'both' : byOurs ? 'ours' : 'theirs' });
+          deletedBy: byOurs && byTheirs ? 'both' : byOurs ? 'ours' : 'theirs', duplicateIfKept: null });
       });
       for (const i of touched) {
         const id = SB.ids[i];
@@ -2323,7 +2323,16 @@
       p.oid - q.oid);
     for (const p of twins) {
       conflicts.push({ kind: 'duplicate-globalid', section: 'data', id: Math.max(p.oid, p.tid), entity: null, attribute: 0,
-        attributeName: null, ref: Math.min(p.oid, p.tid), base: null, ours: p.orec, theirs: p.trec, deletedBy: null });
+        attributeName: null, ref: Math.min(p.oid, p.tid), base: null, ours: p.orec, theirs: p.trec, deletedBy: null, duplicateIfKept: null });
+    }
+    // A changed record in a delete-modify conflict is not in the result. The records of the deleting side that would
+    // share its GlobalId if it were kept are named, as 9.6 would count them (rules 9.1).
+    for (const c of conflicts) {
+      if (c.kind !== 'delete-modify' || c.section !== 'data') continue;
+      const g = gidOf(c.ours === null ? c.theirs : c.ours), list = g === null ? undefined : bySide[c.deletedBy === 'ours' ? 0 : 1].get(g);
+      if (list !== undefined) {
+        c.duplicateIfKept = list.map(([id]) => ({ id, side: c.deletedBy, globalId: g.slice(1, -1) })).sort((x, y) => x.id - y.id);
+      }
     }
 
     // 5. Header (rules 8).
@@ -2336,7 +2345,7 @@
         if (o === undefined && t === undefined) continue;
         if (!(o === undefined ? tc : oc)) continue;
         addConflict({ kind: 'delete-modify', section: 'header', id: key, entity: typeOf(b), attribute: null,
-          attributeName: null, ref: null, base: b, ours: o === undefined ? null : o, theirs: t === undefined ? null : t, deletedBy: o === undefined ? 'ours' : 'theirs' });
+          attributeName: null, ref: null, base: b, ours: o === undefined ? null : o, theirs: t === undefined ? null : t, deletedBy: o === undefined ? 'ours' : 'theirs', duplicateIfKept: null });
         if (partial) header.push(b);
         continue;
       }
@@ -2351,7 +2360,7 @@
       const o = ho.map.get(key), t = ht.map.get(key);
       if (o !== undefined && t !== undefined && o !== t) {
         addConflict({ kind: 'entity', section: 'header', id: key, entity: typeOf(o), attribute: null, attributeName: null,
-          ref: null, base: null, ours: o, theirs: t, deletedBy: null });
+          ref: null, base: null, ours: o, theirs: t, deletedBy: null, duplicateIfKept: null });
         continue;
       }
       header.push(o !== undefined ? o : t);
