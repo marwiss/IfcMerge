@@ -7,11 +7,16 @@ can be kept without comparing files. The same text goes into the notes of the ta
 
 ## Unreleased
 
-- `src/ifcmerge.js`: changed since 0.3.1 (the SHA-256 is given at the tag).
+- `src/ifcmerge.js`: unchanged since 0.4.0.
+
+## 0.4.0 (2026-11-29)
+
+- `src/ifcmerge.js`: SHA-256 `bf157cd1f8af69768a52ff7a53216786847547bacea435970337be5388f88ace`. Changed since 0.3.1.
 - New field (both versions, `docs/rules.md` 9.1): every conflict has `duplicateIfKept`. For a `delete-modify` in the
   data it lists, as `{id, side, globalId}`, the records of the deleting side that would share the changed record's
   GlobalId if that record were kept, as when a tool deletes an element and writes it anew with the same GlobalId.
   Otherwise it is `null`. Every conflict in the corpus has the field, and case 42 has a value in it.
+- Tests: the cross-check also deletes objects and writes them anew with their GlobalId.
 
 ## 0.3.1 (2026-11-29)
 
