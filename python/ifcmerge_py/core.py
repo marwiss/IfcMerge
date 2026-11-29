@@ -3584,10 +3584,11 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
                 ids = map(lambda s: int(s[1:s.index(b'=')]), body)
                 pairs = sorted(chain(zip(ids, body), zip(map(itemgetter(0), adds), new)), key=itemgetter(0))
                 body = list(map(itemgetter(1), pairs))
-        if not edition3:
+        text = _write(out_header, B.data_params, B.eol, body)
+        if not edition3 and not text.isascii():  # raw characters below edition 3 (rules 10.3)
             out_header = [escape_raw(h, counts) for h in out_header]
             body = [s if s.isascii() else escape_raw(s, counts) for s in body]
-        text = _write(out_header, B.data_params, B.eol, body)
+            text = _write(out_header, B.data_params, B.eol, body)
         if B.is_text:
             text = text.decode('utf-8', 'surrogateescape')
     t3 = time.perf_counter()
