@@ -19,6 +19,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import stat
 import sys
 import tempfile
 
@@ -65,8 +67,23 @@ def _arguments(argv):
     return args
 
 
+def _is_device(path: str) -> bool:
+    """Whether a path names a device, such as nul on Windows or /dev/null, which is written directly."""
+    if os.name == 'nt':
+        return re.fullmatch(r'(?i)nul|con|prn|aux|com[0-9]|lpt[0-9]', os.path.basename(path).split('.')[0]) is not None
+    try:
+        mode = os.stat(path).st_mode
+    except OSError:
+        return False
+    return not stat.S_ISREG(mode) and not stat.S_ISDIR(mode)
+
+
 def _write_atomically(path: str, data: bytes) -> None:
     """Writes the file beside its target and moves it into place, so that a reader never sees half a file."""
+    if _is_device(path):
+        with open(path, 'wb') as f:
+            f.write(data)
+        return
     folder = os.path.dirname(os.path.abspath(path))
     fd, tmp = tempfile.mkstemp(prefix='.ifc3way-', suffix='.tmp', dir=folder)
     try:

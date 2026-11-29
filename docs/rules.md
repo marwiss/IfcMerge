@@ -663,7 +663,8 @@ errors (`test/cross.py` checks that):
   The report is written as JSON to standard output, or to the file of `--report`: `{"ok", "conflicts", "resolved",
   "renumbered", "stats", "version"}`, or for exit code 2 `{"ok": false, "error": {"code", "input", "line",
   "message"}}`. Every input is read before anything is written, and `merged.ifc` is replaced in one step, so it may be
-  the same file as `ours.ifc`, as a git merge driver needs.
+  the same file as `ours.ifc`, as a git merge driver needs; a device, such as `nul` on Windows or `/dev/null`, is
+  written directly.
 
 The JavaScript keeps memory low for large files, which the rules do not depend on: a model holds its source text and,
 per entity, typed-array entries for the id, the record's offsets and flags; ids are looked up in a dense

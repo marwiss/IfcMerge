@@ -28,6 +28,8 @@ can be kept without comparing files. The same text goes into the notes of the ta
   unknown option value.
 - New in `stats`: `encodings`, `edition` and `reencoded`.
 - The command line takes `--encoding INPUT=NAME`, `--edition` and `--strings` (Python).
+- Fixed: the command line writes the merged file and the report directly to a device such as `nul` or `/dev/null`,
+  where it failed before, since nothing can be moved over a device.
 - The corpus has 55 cases (new: 45 to 52, escape forms, Windows-1252, NFC and NFD, number forms, the lowest
   edition, equal changes in other forms, Windows-1250 and Windows-1251, with ifcmerge's reference results, which
   differ on purpose: `docs/rules.md` section 12, decisions 14 and 15; and 53 to 55, the options `edition` and

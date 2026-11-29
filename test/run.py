@@ -8,6 +8,7 @@
 import hashlib
 import io
 import json
+import os
 import re
 import sys
 import tempfile
@@ -530,6 +531,11 @@ def parser_checks():
         rep = json.loads(report.read_text('utf-8')) if report.exists() else {}
         check('command line: --encoding', code == 0 and rep['stats']['encodings']['theirs']['encoding'] == 'windows-1250'
               and rep['stats']['encodings']['theirs']['certain'], f'exit {code}')
+        # A device such as nul or /dev/null is written directly, since nothing can be moved over it.
+        out.unlink()
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            code = cli(names + [os.devnull, '--report', os.devnull])
+        check('command line: merged file and report to a device', code == 0 and not out.exists(), f'exit {code}')
 
     # A hand-built model with a dict of records is accepted.
     hand = {'header': M.parse(sb).header, 'entities': {2: 'IFCB()', 1: 'IFCA(#2)'}, 'data_params': '', 'eol': '\n'}
