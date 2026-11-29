@@ -5,9 +5,9 @@ and what changed for a caller (new fields in the result, changed rules, fixes). 
 version, the corpus, the tests or the documentation says that the script is unchanged, so that a copy of the script
 can be kept without comparing files. The same text goes into the notes of the tag's release.
 
-## Unreleased
+## 0.5.0 (2026-11-29)
 
-- `src/ifc3way.js`: changed since 0.4.1.
+- `src/ifc3way.js`: SHA-256 `840de663e589b134f7a3807ea5fa17f032d9aea10a3c6a3acc8e89fd1841013f`. Changed since 0.4.1.
 - The project is named IFC Three-Way Merge, so that it is not taken for ifcmerge: the repository is
   `marwiss/ifc-three-way-merge`, the script `src/ifc3way.js` with the global `Ifc3Way` (was `src/ifcmerge.js` and
   `IfcMerge`), the Python distribution `ifc-three-way-merge` with the package `ifc3way` (`import ifc3way`,

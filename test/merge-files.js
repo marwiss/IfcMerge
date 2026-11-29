@@ -12,7 +12,7 @@ const vm = require('vm');
 const [base, ours, theirs, merged] = process.argv.slice(2);
 if (!merged) { console.error('usage: node test/merge-files.js base.ifc ours.ifc theirs.ifc merged.ifc'); process.exit(2); }
 
-const ctx = vm.createContext({});
+const ctx = vm.createContext({ TextDecoder });  // as in a browser or worker, where bytes decode natively
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'ifc3way.js'), 'utf8'), ctx);
 const M = ctx.Ifc3Way;
 
