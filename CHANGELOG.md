@@ -8,8 +8,16 @@ can be kept without comparing files. The same text goes into the notes of the ta
 ## Unreleased
 
 - `src/ifcmerge.js`: changed since 0.4.1.
-- Tables for 0.5.0 (`tools/text_tables.py`): the single-byte encodings with the class of each character, the
-  alphabets that score them, and the data of Unicode NFC (Unicode 16.0, under the Unicode License v3). Not used yet.
+- Values are compared in their normalized form (both versions, `docs/rules.md` 1, 2.8, 5.2): strings decoded and in
+  NFC, integers and references by value, reals by binary64 value. A side that only wrote strings or numbers in another
+  form changes nothing, and both sides' equal changes in different forms are written in a fixed form.
+- Bytes are read by the encoding decided per file, or given with `encodings` (2.6, 2.7): ASCII, UTF-8 or a scored
+  single-byte encoding. JavaScript takes and gives `Uint8Array`. A UTF-16 byte order mark is a parse error.
+- The output follows the lowest edition among the inputs (10.2), and raw characters in strings are written as
+  `\X2\…\X0\` in editions 1 and 2 (10.3), also in corpus case 23.
+- New in `stats`: `encodings`, `edition` and `reencoded`.
+- Tables (`tools/text_tables.py`): the single-byte encodings with the class of each character, the alphabets that
+  score them, and the data of Unicode NFC (Unicode 16.0, under the Unicode License v3).
 
 ## 0.4.1 (2026-11-29)
 

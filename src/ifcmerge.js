@@ -188,10 +188,12 @@
   // ------------------------------------------------------------------------------------------------ parser
 
   /**
-   * A push parser: feed the file in chunks of any size with push(text), then call end() for the model.
-   * @returns {{push: function(string): void, end: function(): Model}}
+   * A push parser: feed the file in chunks of any size with push(text), or as bytes (Uint8Array), then call end()
+   * for the model. Bytes are read at the end, by the encoding of options.encoding or the one decided (rules 2.6).
+   * @param {{encoding?: string}} [options]
+   * @returns {{push: function(string|Uint8Array): void, end: function(): Model}}
    */
-  function createParser() {
+  function createParser(options) {
     const header = [];
     let dataParams = null, eol = null;
     // 0 before ISO-10303-21, 1 before HEADER, 2 in HEADER, 3 between sections, 4 in DATA, 5 after END-ISO-10303-21.
@@ -295,7 +297,21 @@
       }
     }
 
+    // Bytes are collected and read at the end, when their encoding can be decided (rules 2.6).
+    const bytes = [];
+    let nonAscii = false;
     function push(chunk) {
+      if (ArrayBuffer.isView(chunk)) {
+        if (started) throw new TypeError('createParser: push either strings or bytes');
+        bytes.push(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength));
+        return;
+      }
+      if (bytes.length > 0) throw new TypeError('createParser: push either strings or bytes');
+      if (!nonAscii && NON_ASCII.test(chunk)) nonAscii = true;
+      pushText(chunk);
+    }
+
+    function pushText(chunk) {
       if (state === 5 || chunk === '') return;
       let text = carry === '' ? chunk : carry + chunk;
       if (!started) {
@@ -338,6 +354,21 @@
     }
 
     function end() {
+      let info = null;
+      const fromBytes = bytes.length > 0;
+      if (fromBytes) {
+        let all = bytes[0];
+        if (bytes.length > 1) {
+          all = new Uint8Array(bytes.reduce((n, b) => n + b.length, 0));
+          let at = 0;
+          for (const b of bytes) { all.set(b, at); at += b.length; }
+        }
+        bytes.length = 0;
+        const r = readBytes(all, options && options.encoding);
+        info = r.info;
+        pushText(r.text);
+      }
+      if (info === null) info = { encoding: nonAscii ? 'utf-8' : 'ascii', certain: true, mixed: false, replaced: 0 };
       if (state !== 5) {
         if (carry !== '') throw parseError('Unexpected end of input inside a statement, string or comment', line);
         throw parseError('Missing END-ISO-10303-21;', line);
@@ -352,21 +383,23 @@
         const k = S.src === null ? 0 : S.src[i];
         return srcs.length === 0 ? line : lineAt(srcs[k], S.starts[i], srcLines[k]);
       });
-      return { header, dataParams, eol: S.eol, maxId, store: S, entities: entityView(S) };
+      return { header, dataParams, eol: S.eol, maxId, store: S, entities: entityView(S), encoding: info,
+        bytes: fromBytes };
     }
 
     return { push, end };
   }
 
   /**
-   * Parses a STEP file into a model (rules 2).
-   * @param {string} text
+   * Parses a STEP file, given as a string or as bytes, into a model (rules 2).
+   * @param {string|Uint8Array} input
+   * @param {{encoding?: string}} [options] encoding: the encoding of bytes, instead of the one decided (rules 2.6)
    * @returns {Model} {header: string[], dataParams, eol, maxId, store, entities}; `entities` is a read-only Map-like
    *   view (get, has, size, keys, values, entries, forEach) from id to canonical record.
    */
-  function parse(text) {
-    const p = createParser();
-    p.push(text);
+  function parse(input, options) {
+    const p = createParser(options);
+    p.push(input);
     return p.end();
   }
 
@@ -1861,6 +1894,20 @@
       'c0 c1 c2 c3 c4 c5 c6 c7 c8 c9 ca cb cc cd ce cf 11e d1 d2 d3 d4 d5 d6 d7 d8 d9 da db dc 130 15e ' +
       'df e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 ea eb ec ed ee ef 11f f1 f2 f3 f4 f5 f6 f7 f8 f9 fa fb fc 131 1' +
       '5f ff ',
+    'iso-8859-3': '80 81 82 83 84 85 86 87 88 89 8a 8b 8c 8d 8e 8f 90 91 92 93 94 95 96 97 98 99 9a 9b 9c 9d 9e 9f ' +
+      'a0 126 2d8 a3 a4 - 124 a7 a8 130 15e 11e 134 ad - 17b b0 127 b2 b3 b4 b5 125 b7 b8 131 15f 11f 1' +
+      '35 bd - 17c c0 c1 c2 - c4 10a 108 c7 c8 c9 ca cb cc cd ce cf - d1 d2 d3 d4 120 d6 d7 11c d9 da d' +
+      'b dc 16c 15c df e0 e1 e2 - e4 10b 109 e7 e8 e9 ea eb ec ed ee ef - f1 f2 f3 f4 121 f6 f7 11d f9 ' +
+      'fa fb fc 16d 15d 2d9 ',
+    'iso-8859-6': '80 81 82 83 84 85 86 87 88 89 8a 8b 8c 8d 8e 8f 90 91 92 93 94 95 96 97 98 99 9a 9b 9c 9d 9e 9f ' +
+      'a0 - - - a4 - - - - - - - 60c ad - - - - - - - - - - - - - 61b - - - 61f - 621 622 623 624 625 6' +
+      '26 627 628 629 62a 62b 62c 62d 62e 62f 630 631 632 633 634 635 636 637 638 639 63a - - - - - 640' +
+      ' 641 642 643 644 645 646 647 648 649 64a 64b 64c 64d 64e 64f 650 651 652 - - - - - - - - - - - -' +
+      ' - ',
+    'iso-8859-8': '80 81 82 83 84 85 86 87 88 89 8a 8b 8c 8d 8e 8f 90 91 92 93 94 95 96 97 98 99 9a 9b 9c 9d 9e 9f ' +
+      'a0 - a2 a3 a4 a5 a6 a7 a8 a9 d7 ab ac ad ae af b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 f7 bb bc bd be - - ' +
+      '- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 2017 5d0 5d1 5d2 5d3 5d4 5d5 5d6 5d7' +
+      ' 5d8 5d9 5da 5db 5dc 5dd 5de 5df 5e0 5e1 5e2 5e3 5e4 5e5 5e6 5e7 5e8 5e9 5ea - - 200e 200f - ',
   };
   const TEXT_ALPHABETS = {
     'windows-1252': ['åäöé', 'æøåéèóòô', 'äöåšž', 'äõöüšž', 'äöüß', 'àâæçéèêëîïôœùûüÿ', 'áéíñóúü', 'àèéìíîòóùú', 'áâãàçéêíóôõú', 'áéëïóöü', 'áðéíóúýþæö', 'àçèéíïòóúü'],
@@ -1884,38 +1931,47 @@
     'lLe3 e4=lLe4 e5=lLe5 e6=lLe6 e7=lLe7 e8=lLe8 e9=lLe9 ea=lLea eb=lLeb ec=lLec ed=lLed ee=lLee ef=lLef' +
     ' f0=lLf0 f1=lLf1 f2=lLf2 f3=lLf3 f4=lLf4 f5=lLf5 f6=lLf6 f7=c f8=lLf8 f9=lLf9 fa=lLfa fb=lLfb fc=lLf' +
     'c fd=lLfd fe=lLfe ff=lLff 100=uL101 101=lL101 102=uL103 103=lL103 104=uL105 105=lL105 106=uL107 107=' +
-    'lL107 10c=uL10d 10d=lL10d 10e=uL10f 10f=lL10f 110=uL111 111=lL111 112=uL113 113=lL113 116=uL117 117=' +
-    'lL117 118=uL119 119=lL119 11a=uL11b 11b=lL11b 11e=uL11f 11f=lL11f 122=uL123 123=lL123 128=uL129 129=' +
-    'lL129 12a=uL12b 12b=lL12b 12e=uL12f 12f=lL12f 130=uL130 131=lL131 136=uL137 137=lL137 138=lL138 139=' +
-    'uL13a 13a=lL13a 13b=uL13c 13c=lL13c 13d=uL13e 13e=lL13e 141=uL142 142=lL142 143=uL144 144=lL144 145=' +
-    'uL146 146=lL146 147=uL148 148=lL148 14a=uL14b 14b=lL14b 14c=uL14d 14d=lL14d 150=uL151 151=lL151 152=' +
-    'uL153 153=lL153 154=uL155 155=lL155 156=uL157 157=lL157 158=uL159 159=lL159 15a=uL15b 15b=lL15b 15e=' +
-    'uL15f 15f=lL15f 160=uL161 161=lL161 162=uL163 163=lL163 164=uL165 165=lL165 166=uL167 167=lL167 168=' +
-    'uL169 169=lL169 16a=uL16b 16b=lL16b 16e=uL16f 16f=lL16f 170=uL171 171=lL171 172=uL173 173=lL173 178=' +
-    'uLff 179=uL17a 17a=lL17a 17b=uL17c 17c=lL17c 17d=uL17e 17e=lL17e 192=lL192 2c6=oO2c6 2c7=oO2c7 2d8=s' +
-    ' 2d9=s 2db=s 2dc=s 2dd=s 37a=oG37a 384=s 385=s 386=uG3ac 388=uG3ad 389=uG3ae 38a=uG3af 38c=uG3cc 38e' +
-    '=uG3cd 38f=uG3ce 390=lG390 391=uG3b1 392=uG3b2 393=uG3b3 394=uG3b4 395=uG3b5 396=uG3b6 397=uG3b7 398' +
-    '=uG3b8 399=uG3b9 39a=uG3ba 39b=uG3bb 39c=uG3bc 39d=uG3bd 39e=uG3be 39f=uG3bf 3a0=uG3c0 3a1=uG3c1 3a3' +
-    '=uG3c3 3a4=uG3c4 3a5=uG3c5 3a6=uG3c6 3a7=uG3c7 3a8=uG3c8 3a9=uG3c9 3aa=uG3ca 3ab=uG3cb 3ac=lG3ac 3ad' +
-    '=lG3ad 3ae=lG3ae 3af=lG3af 3b0=lG3b0 3b1=lG3b1 3b2=lG3b2 3b3=lG3b3 3b4=lG3b4 3b5=lG3b5 3b6=lG3b6 3b7' +
-    '=lG3b7 3b8=lG3b8 3b9=lG3b9 3ba=lG3ba 3bb=lG3bb 3bc=lG3bc 3bd=lG3bd 3be=lG3be 3bf=lG3bf 3c0=lG3c0 3c1' +
-    '=lG3c1 3c2=lG3c2 3c3=lG3c3 3c4=lG3c4 3c5=lG3c5 3c6=lG3c6 3c7=lG3c7 3c8=lG3c8 3c9=lG3c9 3ca=lG3ca 3cb' +
-    '=lG3cb 3cc=lG3cc 3cd=lG3cd 3ce=lG3ce 401=uC451 402=uC452 403=uC453 404=uC454 405=uC455 406=uC456 407' +
-    '=uC457 408=uC458 409=uC459 40a=uC45a 40b=uC45b 40c=uC45c 40e=uC45e 40f=uC45f 410=uC430 411=uC431 412' +
-    '=uC432 413=uC433 414=uC434 415=uC435 416=uC436 417=uC437 418=uC438 419=uC439 41a=uC43a 41b=uC43b 41c' +
-    '=uC43c 41d=uC43d 41e=uC43e 41f=uC43f 420=uC440 421=uC441 422=uC442 423=uC443 424=uC444 425=uC445 426' +
-    '=uC446 427=uC447 428=uC448 429=uC449 42a=uC44a 42b=uC44b 42c=uC44c 42d=uC44d 42e=uC44e 42f=uC44f 430' +
-    '=lC430 431=lC431 432=lC432 433=lC433 434=lC434 435=lC435 436=lC436 437=lC437 438=lC438 439=lC439 43a' +
-    '=lC43a 43b=lC43b 43c=lC43c 43d=lC43d 43e=lC43e 43f=lC43f 440=lC440 441=lC441 442=lC442 443=lC443 444' +
-    '=lC444 445=lC445 446=lC446 447=lC447 448=lC448 449=lC449 44a=lC44a 44b=lC44b 44c=lC44c 44d=lC44d 44e' +
-    '=lC44e 44f=lC44f 451=lC451 452=lC452 453=lC453 454=lC454 455=lC455 456=lC456 457=lC457 458=lC458 459' +
-    '=lC459 45a=lC45a 45b=lC45b 45c=lC45c 45e=lC45e 45f=lC45f 490=uC491 491=lC491 2013=c 2014=c 2015=s 20' +
-    '18=c 2019=c 201a=c 201c=c 201d=c 201e=c 2020=s 2021=s 2022=c 2026=c 2030=c 2039=c 203a=c 20ac=c 20af' +
-    '=s 2116=s 2122=c 2219=s 221a=s 2248=s 2264=s 2265=s 2320=s 2321=s 2500=s 2502=s 250c=s 2510=s 2514=s' +
-    ' 2518=s 251c=s 2524=s 252c=s 2534=s 253c=s 2550=s 2551=s 2552=s 2553=s 2554=s 2555=s 2556=s 2557=s 2' +
-    '558=s 2559=s 255a=s 255b=s 255c=s 255d=s 255e=s 255f=s 2560=s 2561=s 2562=s 2563=s 2564=s 2565=s 256' +
-    '6=s 2567=s 2568=s 2569=s 256a=s 256b=s 256c=s 2580=s 2584=s 2588=s 258c=s 2590=s 2591=s 2592=s 2593=' +
-    's 25a0=s '
+    'lL107 108=uL109 109=lL109 10a=uL10b 10b=lL10b 10c=uL10d 10d=lL10d 10e=uL10f 10f=lL10f 110=uL111 111=' +
+    'lL111 112=uL113 113=lL113 116=uL117 117=lL117 118=uL119 119=lL119 11a=uL11b 11b=lL11b 11c=uL11d 11d=' +
+    'lL11d 11e=uL11f 11f=lL11f 120=uL121 121=lL121 122=uL123 123=lL123 124=uL125 125=lL125 126=uL127 127=' +
+    'lL127 128=uL129 129=lL129 12a=uL12b 12b=lL12b 12e=uL12f 12f=lL12f 130=uL130 131=lL131 134=uL135 135=' +
+    'lL135 136=uL137 137=lL137 138=lL138 139=uL13a 13a=lL13a 13b=uL13c 13c=lL13c 13d=uL13e 13e=lL13e 141=' +
+    'uL142 142=lL142 143=uL144 144=lL144 145=uL146 146=lL146 147=uL148 148=lL148 14a=uL14b 14b=lL14b 14c=' +
+    'uL14d 14d=lL14d 150=uL151 151=lL151 152=uL153 153=lL153 154=uL155 155=lL155 156=uL157 157=lL157 158=' +
+    'uL159 159=lL159 15a=uL15b 15b=lL15b 15c=uL15d 15d=lL15d 15e=uL15f 15f=lL15f 160=uL161 161=lL161 162=' +
+    'uL163 163=lL163 164=uL165 165=lL165 166=uL167 167=lL167 168=uL169 169=lL169 16a=uL16b 16b=lL16b 16c=' +
+    'uL16d 16d=lL16d 16e=uL16f 16f=lL16f 170=uL171 171=lL171 172=uL173 173=lL173 178=uLff 179=uL17a 17a=l' +
+    'L17a 17b=uL17c 17c=lL17c 17d=uL17e 17e=lL17e 192=lL192 2c6=oO2c6 2c7=oO2c7 2d8=s 2d9=s 2db=s 2dc=s 2' +
+    'dd=s 37a=oG37a 384=s 385=s 386=uG3ac 388=uG3ad 389=uG3ae 38a=uG3af 38c=uG3cc 38e=uG3cd 38f=uG3ce 390' +
+    '=lG390 391=uG3b1 392=uG3b2 393=uG3b3 394=uG3b4 395=uG3b5 396=uG3b6 397=uG3b7 398=uG3b8 399=uG3b9 39a' +
+    '=uG3ba 39b=uG3bb 39c=uG3bc 39d=uG3bd 39e=uG3be 39f=uG3bf 3a0=uG3c0 3a1=uG3c1 3a3=uG3c3 3a4=uG3c4 3a5' +
+    '=uG3c5 3a6=uG3c6 3a7=uG3c7 3a8=uG3c8 3a9=uG3c9 3aa=uG3ca 3ab=uG3cb 3ac=lG3ac 3ad=lG3ad 3ae=lG3ae 3af' +
+    '=lG3af 3b0=lG3b0 3b1=lG3b1 3b2=lG3b2 3b3=lG3b3 3b4=lG3b4 3b5=lG3b5 3b6=lG3b6 3b7=lG3b7 3b8=lG3b8 3b9' +
+    '=lG3b9 3ba=lG3ba 3bb=lG3bb 3bc=lG3bc 3bd=lG3bd 3be=lG3be 3bf=lG3bf 3c0=lG3c0 3c1=lG3c1 3c2=lG3c2 3c3' +
+    '=lG3c3 3c4=lG3c4 3c5=lG3c5 3c6=lG3c6 3c7=lG3c7 3c8=lG3c8 3c9=lG3c9 3ca=lG3ca 3cb=lG3cb 3cc=lG3cc 3cd' +
+    '=lG3cd 3ce=lG3ce 401=uC451 402=uC452 403=uC453 404=uC454 405=uC455 406=uC456 407=uC457 408=uC458 409' +
+    '=uC459 40a=uC45a 40b=uC45b 40c=uC45c 40e=uC45e 40f=uC45f 410=uC430 411=uC431 412=uC432 413=uC433 414' +
+    '=uC434 415=uC435 416=uC436 417=uC437 418=uC438 419=uC439 41a=uC43a 41b=uC43b 41c=uC43c 41d=uC43d 41e' +
+    '=uC43e 41f=uC43f 420=uC440 421=uC441 422=uC442 423=uC443 424=uC444 425=uC445 426=uC446 427=uC447 428' +
+    '=uC448 429=uC449 42a=uC44a 42b=uC44b 42c=uC44c 42d=uC44d 42e=uC44e 42f=uC44f 430=lC430 431=lC431 432' +
+    '=lC432 433=lC433 434=lC434 435=lC435 436=lC436 437=lC437 438=lC438 439=lC439 43a=lC43a 43b=lC43b 43c' +
+    '=lC43c 43d=lC43d 43e=lC43e 43f=lC43f 440=lC440 441=lC441 442=lC442 443=lC443 444=lC444 445=lC445 446' +
+    '=lC446 447=lC447 448=lC448 449=lC449 44a=lC44a 44b=lC44b 44c=lC44c 44d=lC44d 44e=lC44e 44f=lC44f 451' +
+    '=lC451 452=lC452 453=lC453 454=lC454 455=lC455 456=lC456 457=lC457 458=lC458 459=lC459 45a=lC45a 45b' +
+    '=lC45b 45c=lC45c 45e=lC45e 45f=lC45f 490=uC491 491=lC491 5d0=oO5d0 5d1=oO5d1 5d2=oO5d2 5d3=oO5d3 5d4' +
+    '=oO5d4 5d5=oO5d5 5d6=oO5d6 5d7=oO5d7 5d8=oO5d8 5d9=oO5d9 5da=oO5da 5db=oO5db 5dc=oO5dc 5dd=oO5dd 5de' +
+    '=oO5de 5df=oO5df 5e0=oO5e0 5e1=oO5e1 5e2=oO5e2 5e3=oO5e3 5e4=oO5e4 5e5=oO5e5 5e6=oO5e6 5e7=oO5e7 5e8' +
+    '=oO5e8 5e9=oO5e9 5ea=oO5ea 60c=s 61b=s 61f=s 621=oO621 622=oO622 623=oO623 624=oO624 625=oO625 626=o' +
+    'O626 627=oO627 628=oO628 629=oO629 62a=oO62a 62b=oO62b 62c=oO62c 62d=oO62d 62e=oO62e 62f=oO62f 630=o' +
+    'O630 631=oO631 632=oO632 633=oO633 634=oO634 635=oO635 636=oO636 637=oO637 638=oO638 639=oO639 63a=o' +
+    'O63a 640=oO640 641=oO641 642=oO642 643=oO643 644=oO644 645=oO645 646=oO646 647=oO647 648=oO648 649=o' +
+    'O649 64a=oO64a 64b=s 64c=s 64d=s 64e=s 64f=s 650=s 651=s 652=s 200e=s 200f=s 2013=c 2014=c 2015=s 20' +
+    '17=s 2018=c 2019=c 201a=c 201c=c 201d=c 201e=c 2020=s 2021=s 2022=c 2026=c 2030=c 2039=c 203a=c 20ac' +
+    '=c 20af=s 2116=s 2122=c 2219=s 221a=s 2248=s 2264=s 2265=s 2320=s 2321=s 2500=s 2502=s 250c=s 2510=s' +
+    ' 2514=s 2518=s 251c=s 2524=s 252c=s 2534=s 253c=s 2550=s 2551=s 2552=s 2553=s 2554=s 2555=s 2556=s 2' +
+    '557=s 2558=s 2559=s 255a=s 255b=s 255c=s 255d=s 255e=s 255f=s 2560=s 2561=s 2562=s 2563=s 2564=s 256' +
+    '5=s 2566=s 2567=s 2568=s 2569=s 256a=s 256b=s 256c=s 2580=s 2584=s 2588=s 258c=s 2590=s 2591=s 2592=' +
+    's 2593=s 25a0=s '
   );
   const NFC_DECOMPOSITIONS = (
     'c0:41,300+ c1:41,301+ c2:41,302+ c3:41,303+ c4:41,308+ c5:41,30a+ c7:43,327+ c8:45,300+ c9:45,301+ c' +
@@ -2215,6 +2271,514 @@
   );
   // END TEXT TABLES
 
+  // ------------------------------------------------------------------------------------------------ text
+
+  // The names that the option encodings takes (rules 13), and the parts of ISO 8859 that \PA\ to \PI\ select (2.8).
+  const ENCODING_NAMES = TEXT_CANDIDATES.concat(['iso-8859-1', 'iso-8859-4', 'iso-8859-9', 'utf-8']);
+  const PARTS = { A: 'iso-8859-1', B: 'iso-8859-2', C: 'iso-8859-3', D: 'iso-8859-4', E: 'iso-8859-5',
+    F: 'iso-8859-6', G: 'iso-8859-7', H: 'iso-8859-8', I: 'iso-8859-9' };
+  const NON_ASCII = /[^\x00-\x7f]/;
+  const DQUOTE = 34, BACKSLASH = 92;
+  let textData = null;
+
+  /** The byte tables, the classes of their characters, the alphabets and the NFC data, read once. */
+  function texts() {
+    if (textData !== null) return textData;
+    const pages = Object.create(null);
+    for (const name of Object.keys(TEXT_CODEPAGES)) {
+      pages[name] = Int32Array.from(TEXT_CODEPAGES[name].trim().split(' '), (h) => (h === '-' ? -1 : parseInt(h, 16)));
+    }
+    const chars = new Map();
+    for (const e of TEXT_CHARS.trim().split(' ')) {
+      const k = e.indexOf('='), v = e.slice(k + 1);
+      chars.set(parseInt(e.slice(0, k), 16), v.length === 1 ? { kind: v, script: 0, lower: 0 }
+        : { kind: v[0], script: v[1] === 'L' ? 1 : v[1] === 'C' ? 2 : v[1] === 'G' ? 4 : 8, lower: parseInt(v.slice(2), 16) });
+    }
+    const alphabets = Object.create(null);
+    for (const name of TEXT_CANDIDATES) {
+      alphabets[name] = TEXT_ALPHABETS[name].map((s) => new Set(Array.from(s, (c) => c.codePointAt(0))));
+    }
+    const decomp = new Map(), compose = new Map(), ccc = new Map();
+    for (const e of NFC_DECOMPOSITIONS.trim().split(' ')) {
+      const k = e.indexOf(':'), plus = e.endsWith('+');
+      const cp = parseInt(e.slice(0, k), 16), parts = e.slice(k + 1, plus ? -1 : undefined).split(',').map((h) => parseInt(h, 16));
+      decomp.set(cp, parts);
+      if (plus) compose.set(parts[0] * 0x110000 + parts[1], cp);
+    }
+    for (const e of NFC_CLASSES.trim().split(' ')) {
+      const k = e.indexOf(':'), r = e.slice(0, k).split('-'), c = Number(e.slice(k + 1));
+      const a = parseInt(r[0], 16), z = r.length > 1 ? parseInt(r[1], 16) : a;
+      for (let cp = a; cp <= z; cp++) ccc.set(cp, c);
+    }
+    textData = { pages, chars, alphabets, decomp, compose, ccc };
+    return textData;
+  }
+
+  // ---------------------------------------------------------------- encodings of the input (rules 2.6, 2.7)
+
+  /** The length of the well-formed UTF-8 sequence at b[i], or 0 when there is none (Unicode table 3-7). */
+  function utf8Length(b, i, e) {
+    const c = b[i];
+    let n, lo = 0x80, hi = 0xbf;
+    if (c >= 0xc2 && c <= 0xdf) n = 2;
+    else if (c >= 0xe0 && c <= 0xef) { n = 3; if (c === 0xe0) lo = 0xa0; else if (c === 0xed) hi = 0x9f; }
+    else if (c >= 0xf0 && c <= 0xf4) { n = 4; if (c === 0xf0) lo = 0x90; else if (c === 0xf4) hi = 0x8f; }
+    else return 0;
+    if (i + n > e || b[i + 1] < lo || b[i + 1] > hi) return 0;
+    for (let k = 2; k < n; k++) if ((b[i + k] & 0xc0) !== 0x80) return 0;
+    return n;
+  }
+
+  /** Whether b[s, e) is well-formed UTF-8. */
+  function utf8Valid(b, s, e) {
+    for (let i = s; i < e;) {
+      if (b[i] < 0x80) { i++; continue; }
+      const n = utf8Length(b, i, e);
+      if (n === 0) return false;
+      i += n;
+    }
+    return true;
+  }
+
+  /**
+   * b[s, e) as a string: in UTF-8 when `page` is null, else by the byte table. A byte that is no part of a
+   * well-formed sequence, or that the table does not define, gives U+FFFD and counts in info.replaced (rules 2.6).
+   */
+  function decodeBytes(b, s, e, page, info, valid) {
+    if (page === null && typeof TextDecoder === 'function' && (valid === true || utf8Valid(b, s, e))) {
+      return new TextDecoder('utf-8', { ignoreBOM: true }).decode(b.subarray(s, e));
+    }
+    const parts = [], buf = new Uint16Array(8194);
+    let k = 0;
+    for (let i = s; i < e;) {
+      if (k >= 8192) { parts.push(String.fromCharCode.apply(null, buf.subarray(0, k))); k = 0; }
+      const c = b[i];
+      if (c < 0x80) { buf[k++] = c; i++; continue; }
+      if (page !== null) {
+        const cp = page[c - 0x80];
+        if (cp < 0) { buf[k++] = 0xfffd; info.replaced++; } else buf[k++] = cp;
+        i++;
+        continue;
+      }
+      const n = utf8Length(b, i, e);
+      if (n === 0) { buf[k++] = 0xfffd; info.replaced++; i++; continue; }
+      let cp = n === 2 ? c & 0x1f : n === 3 ? c & 0x0f : c & 0x07;
+      for (let j = 1; j < n; j++) cp = (cp << 6) | (b[i + j] & 0x3f);
+      if (cp > 0xffff) { cp -= 0x10000; buf[k++] = 0xd800 + (cp >> 10); buf[k++] = 0xdc00 + (cp & 0x3ff); } else buf[k++] = cp;
+      i += n;
+    }
+    parts.push(String.fromCharCode.apply(null, buf.subarray(0, k)));
+    return parts.length === 1 ? parts[0] : parts.join('');
+  }
+
+  /** The contents of the strings outside comments, as pairs of offsets [start, end) (rules 2.2, 2.3). */
+  function byteStrings(b) {
+    const out = [], n = b.length;
+    for (let i = 0; i < n; i++) {
+      const c = b[i];
+      if (c === QUOTE) {
+        let j = i + 1;
+        for (;;) {
+          while (j < n && b[j] !== QUOTE) j++;
+          if (j + 1 < n && b[j + 1] === QUOTE) { j += 2; continue; }
+          break;
+        }
+        if (j >= n) break;
+        out.push(i + 1, j);
+        i = j;
+      } else if (c === SLASH && b[i + 1] === STAR) {
+        let j = i + 2;
+        while (j + 1 < n && !(b[j] === STAR && b[j + 1] === SLASH)) j++;
+        i = j + 1;
+      }
+    }
+    return out;
+  }
+
+  /** The score of a single-byte encoding for the bytes of one string (rules 2.7). */
+  function scoreString(b, s, e, page, alphabets, chars) {
+    let score = 0, n = 0, scripts = 0, lowers = [], prevLower = false, flips = 0;
+    const flush = () => {
+      if (n > 0) {
+        if ((scripts & (scripts - 1)) !== 0) score -= 10 * n;
+        else score += alphabets.some((set) => lowers.every((c) => set.has(c))) ? 10 * n : n;
+      }
+      score -= 5 * flips;
+      n = 0; scripts = 0; lowers = []; prevLower = false; flips = 0;
+    };
+    for (let i = s; i < e; i++) {
+      const c = b[i];
+      let kind;
+      if (c < 0x80) {
+        if (c >= 65 && c <= 90) kind = 'u';
+        else if (c >= 97 && c <= 122) kind = 'l';
+        else { flush(); continue; }
+        scripts |= 1;
+      } else {
+        const cp = page[c - 0x80], ch = cp < 0 ? null : chars.get(cp);
+        if (ch === null || ch.kind === 'x') { score -= 100; flush(); continue; }
+        if (ch.kind === 'c') { flush(); continue; }
+        if (ch.kind === 's') { score -= 2; flush(); continue; }
+        kind = ch.kind;
+        scripts |= ch.script;
+        n++;
+        lowers.push(ch.lower);
+      }
+      if (kind === 'u' && prevLower) flips++;
+      prevLower = kind === 'l';
+    }
+    flush();
+    return score;
+  }
+
+  /**
+   * Reads a file given as bytes: its encoding, given or decided per file (rules 2.6), and its text.
+   * @returns {{text: string, info: {encoding: string, certain: boolean, mixed: boolean, replaced: number}}}
+   */
+  function readBytes(b, given) {
+    const info = { encoding: 'ascii', certain: true, mixed: false, replaced: 0 };
+    if (b.length >= 2 && ((b[0] === 0xff && b[1] === 0xfe) || (b[0] === 0xfe && b[1] === 0xff))) {
+      throw parseError('UTF-16 is not supported', 1);
+    }
+    if (given !== undefined && given !== null) {
+      if (ENCODING_NAMES.indexOf(given) < 0) throw new RangeError('Unknown encoding ' + given);
+      info.encoding = given;
+      return { text: decodeBytes(b, 0, b.length, given === 'utf-8' ? null : texts().pages[given], info), info };
+    }
+    let high = -1;
+    for (let i = 0; i < b.length; i++) if (b[i] >= 0x80) { high = i; break; }
+    if (high < 0 || utf8Valid(b, high, b.length)) {
+      if (high >= 0) info.encoding = 'utf-8';
+      return { text: decodeBytes(b, 0, b.length, null, info, true), info };
+    }
+    // Scored: the strings with bytes from 0x80, each marked when it is well-formed UTF-8 (rules 2.6, step 4).
+    const T = texts(), spans = byteStrings(b), own = [];
+    for (let k = 0; k < spans.length; k += 2) {
+      const s = spans[k], e = spans[k + 1];
+      let h = false;
+      for (let i = s; i < e; i++) if (b[i] >= 0x80) { h = true; break; }
+      if (h) own.push(s, e, utf8Valid(b, s, e) ? 1 : 0);
+    }
+    let best = null, bestScore = 0;
+    for (const name of TEXT_CANDIDATES) {
+      const page = T.pages[name], alphabets = T.alphabets[name];
+      let score = 0;
+      for (let k = 0; k < own.length; k += 3) if (own[k + 2] === 0) score += scoreString(b, own[k], own[k + 1], page, alphabets, T.chars);
+      if (best === null || score > bestScore) { best = name; bestScore = score; }
+    }
+    info.encoding = best;
+    info.certain = false;
+    const page = T.pages[best], parts = [];
+    let at = 0;
+    for (let k = 0; k < own.length; k += 3) {
+      if (own[k + 2] !== 1) continue;
+      parts.push(decodeBytes(b, at, own[k], page, info), decodeBytes(b, own[k], own[k + 1], null, info, true));
+      at = own[k + 1];
+      info.mixed = true;
+    }
+    parts.push(decodeBytes(b, at, b.length, page, info));
+    return { text: parts.join(''), info };
+  }
+
+  /** The report of rules 2.6 for an input given as text: ASCII or UTF-8, as its text would be in UTF-8. */
+  function textInfo(text) {
+    return { encoding: NON_ASCII.test(text) ? 'utf-8' : 'ascii', certain: true, mixed: false, replaced: 0 };
+  }
+
+  /** A string in UTF-8 bytes. */
+  function encodeUtf8(s) {
+    if (typeof TextEncoder === 'function') return new TextEncoder().encode(s);
+    const out = new Uint8Array(s.length * 3);
+    let k = 0;
+    for (let i = 0; i < s.length; i++) {
+      let c = s.charCodeAt(i);
+      if (c < 0x80) { out[k++] = c; continue; }
+      if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+        const d = s.charCodeAt(i + 1);
+        if (d >= 0xdc00 && d <= 0xdfff) { c = 0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00); i++; }
+      }
+      if (c >= 0xd800 && c <= 0xdfff) c = 0xfffd;
+      if (c < 0x800) { out[k++] = 0xc0 | (c >> 6); out[k++] = 0x80 | (c & 0x3f); }
+      else if (c < 0x10000) { out[k++] = 0xe0 | (c >> 12); out[k++] = 0x80 | ((c >> 6) & 0x3f); out[k++] = 0x80 | (c & 0x3f); }
+      else {
+        out[k++] = 0xf0 | (c >> 18); out[k++] = 0x80 | ((c >> 12) & 0x3f);
+        out[k++] = 0x80 | ((c >> 6) & 0x3f); out[k++] = 0x80 | (c & 0x3f);
+      }
+    }
+    return out.slice(0, k);
+  }
+
+  // ---------------------------------------------------------------- normalized form (rules 2.8)
+
+  /** The code points of s in Unicode Normalization Form C, with the tables of Unicode 16.0. */
+  function nfc(s) {
+    const T = texts(), cps = [];
+    const SBASE = 0xac00, LBASE = 0x1100, VBASE = 0x1161, TBASE = 0x11a7, NCOUNT = 588, TCOUNT = 28;
+    const decompose = (cp) => {
+      if (cp >= SBASE && cp < SBASE + 11172) {
+        const k = cp - SBASE;
+        cps.push(LBASE + Math.floor(k / NCOUNT), VBASE + Math.floor((k % NCOUNT) / TCOUNT));
+        if (k % TCOUNT !== 0) cps.push(TBASE + (k % TCOUNT));
+        return;
+      }
+      const d = T.decomp.get(cp);
+      if (d === undefined) { cps.push(cp); return; }
+      for (const x of d) decompose(x);
+    };
+    for (const ch of s) decompose(ch.codePointAt(0));
+    const cls = (cp) => T.ccc.get(cp) || 0;
+    // Canonical order: a stable sort of each run of characters with a combining class above zero.
+    for (let i = 1; i < cps.length; i++) {
+      const c = cls(cps[i]);
+      if (c === 0) continue;
+      let j = i;
+      while (j > 0 && cls(cps[j - 1]) > c) { const x = cps[j]; cps[j] = cps[j - 1]; cps[j - 1] = x; j--; }
+    }
+    const out = [];
+    let starter = -1, last = 0;
+    for (const cp of cps) {
+      const c = cls(cp);
+      if (starter >= 0 && !(out.length - 1 > starter && last >= c)) {
+        const st = out[starter];
+        let comp = -1;
+        if (st >= LBASE && st < LBASE + 19 && cp >= VBASE && cp < VBASE + 21) {
+          comp = SBASE + ((st - LBASE) * 21 + (cp - VBASE)) * TCOUNT;
+        } else if (st >= SBASE && st < SBASE + 11172 && (st - SBASE) % TCOUNT === 0 && cp > TBASE && cp < TBASE + TCOUNT) {
+          comp = st + (cp - TBASE);
+        } else {
+          const v = T.compose.get(st * 0x110000 + cp);
+          if (v !== undefined) comp = v;
+        }
+        if (comp >= 0) { out[starter] = comp; continue; }
+      }
+      if (c === 0) starter = out.length;
+      out.push(cp);
+      last = c;
+    }
+    return String.fromCodePoint.apply(null, out);
+  }
+
+  /** The characters a string's content stands for, decoded (rules 2.8), not yet normalized. */
+  function decodeString(s) {
+    if (s.indexOf('\\') < 0) return s.indexOf("''") < 0 ? s : s.replace(/''/g, "'");
+    const T = texts(), out = [];
+    let page = T.pages['iso-8859-1'], i = 0;
+    const n = s.length, hex = (h) => parseInt(h, 16);
+    while (i < n) {
+      const c = s.charCodeAt(i);
+      if (c === QUOTE && s.charCodeAt(i + 1) === QUOTE) { out.push(39); i += 2; continue; }
+      if (c !== BACKSLASH) { const cp = s.codePointAt(i); out.push(cp); i += cp > 0xffff ? 2 : 1; continue; }
+      let m;
+      if (s.charCodeAt(i + 1) === BACKSLASH) { out.push(92); i += 2; continue; }
+      if ((m = /^\\S\\([\x20-\x7e])/.exec(s.slice(i, i + 4))) !== null) {
+        const cp = page[m[1].charCodeAt(0)];
+        out.push(cp < 0 ? 0xfffd : cp);
+        i += 4;
+        continue;
+      }
+      if ((m = /^\\P([A-I])\\/.exec(s.slice(i, i + 4))) !== null) { page = T.pages[PARTS[m[1]]]; i += 4; continue; }
+      if ((m = /^\\X\\([0-9A-Fa-f]{2})/.exec(s.slice(i, i + 5))) !== null) { out.push(hex(m[1])); i += 5; continue; }
+      const rest = s.slice(i);
+      if ((m = /^\\X2\\((?:[0-9A-Fa-f]{4})+)\\X0\\/.exec(rest)) !== null) {
+        const units = m[1].match(/.{4}/g).map(hex);
+        for (let k = 0; k < units.length; k++) {
+          const u = units[k];
+          if (u >= 0xd800 && u <= 0xdbff && k + 1 < units.length && units[k + 1] >= 0xdc00 && units[k + 1] <= 0xdfff) {
+            out.push(0x10000 + ((u - 0xd800) << 10) + (units[k + 1] - 0xdc00));
+            k++;
+          } else out.push(u >= 0xd800 && u <= 0xdfff ? 0xfffd : u);
+        }
+        i += m[0].length;
+        continue;
+      }
+      if ((m = /^\\X4\\((?:[0-9A-Fa-f]{8})+)\\X0\\/.exec(rest)) !== null) {
+        for (const h of m[1].match(/.{8}/g)) {
+          const cp = hex(h);
+          out.push(cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) ? 0xfffd : cp);
+        }
+        i += m[0].length;
+        continue;
+      }
+      out.push(92);
+      i++;
+    }
+    let r = '';
+    for (let k = 0; k < out.length; k += 4096) r += String.fromCodePoint.apply(null, out.slice(k, k + 4096));
+    return r;
+  }
+
+  /** The characters a string's content stands for, in NFC (rules 2.8). */
+  function stringValue(content) {
+    const s = decodeString(content);
+    return NON_ASCII.test(s) ? nfc(s) : s;
+  }
+
+  /** The digits and the decimal exponent of a positive finite number, from its shortest text (rules 2.8). */
+  function shortestDigits(x) {
+    const s = String(x), k = s.indexOf('e');
+    const mant = k < 0 ? s : s.slice(0, k), ex = k < 0 ? 0 : Number(s.slice(k + 1)), p = mant.indexOf('.');
+    let digits = p < 0 ? mant : mant.slice(0, p) + mant.slice(p + 1), point = (p < 0 ? mant.length : p) + ex;
+    let lead = 0;
+    while (lead < digits.length - 1 && digits.charCodeAt(lead) === 48) lead++;
+    digits = digits.slice(lead).replace(/0+$/, '') || '0';
+    point -= lead;
+    return [digits, point - 1];
+  }
+
+  /** A real from its significant digits and the exponent of the first one, as 10.3 writes it. */
+  function realText(digits, e10) {
+    if (e10 >= -5 && e10 <= 14) {
+      if (e10 < 0) return '0.' + '0'.repeat(-e10 - 1) + digits;
+      return digits.slice(0, e10 + 1).padEnd(e10 + 1, '0') + '.' + digits.slice(e10 + 1);
+    }
+    return eText(digits, e10);
+  }
+
+  function eText(digits, e10) {
+    return digits[0] + '.' + digits.slice(1) + 'E' + (e10 < 0 ? '-' : '') + String(Math.abs(e10)).padStart(2, '0');
+  }
+
+  /** The normalized form of a real (rules 2.8): its shortest binary64 text, or its exact decimal. */
+  function realForm(tok) {
+    const m = /^([+-]?)([0-9]+)\.([0-9]*)(?:E([+-]?[0-9]+))?$/.exec(tok);
+    if (m === null || (m[4] !== undefined && m[4].replace(/^[+-]?0*/, '').length > 9)) return tok;
+    const sign = m[1] === '-' ? '-' : '';
+    let digits = (m[2] + m[3]).replace(/^0+/, ''), exp = (m[4] === undefined ? 0 : Number(m[4])) - m[3].length;
+    if (digits === '') return '0.';
+    const t = digits.replace(/0+$/, '');
+    exp += digits.length - t.length;
+    digits = t;
+    if (digits.length <= 20) {
+      const x = Number(digits + 'e' + exp);
+      if (x === 0) return '0.';
+      if (Number.isFinite(x)) { const [d, e10] = shortestDigits(x); return sign + realText(d, e10); }
+    }
+    return sign + eText(digits, exp + digits.length - 1);
+  }
+
+  /** The normalized form of an integer or of the digits of a reference (rules 2.8). */
+  function intForm(tok) {
+    const m = /^([+-]?)0*([0-9]+)$/.exec(tok);
+    if (m === null) return tok;
+    return m[2] === '0' ? '0' : (m[1] === '-' ? '-' : '') + m[2];
+  }
+
+  /** A decoded string written again: as the fixed form of 10.3, raw characters only in edition 3. */
+  function writeString(s, edition3) {
+    let out = "'", run = [];
+    const flush = () => {
+      if (run.length === 0) return;
+      const wide = run.some((cp) => cp > 0xffff);
+      out += wide ? '\\X4\\' : '\\X2\\';
+      for (const cp of run) {
+        if (wide) out += cp.toString(16).toUpperCase().padStart(8, '0');
+        else out += cp.toString(16).toUpperCase().padStart(4, '0');
+      }
+      out += '\\X0\\';
+      run = [];
+    };
+    for (const ch of s) {
+      const cp = ch.codePointAt(0);
+      if (cp >= 0x80) {
+        if (edition3) out += ch; else run.push(cp);
+        continue;
+      }
+      flush();
+      if (cp < 32 || cp === 127) out += '\\X\\' + cp.toString(16).toUpperCase().padStart(2, '0');
+      else if (cp === 39) out += "''";
+      else if (cp === 92) out += '\\\\';
+      else out += ch;
+    }
+    flush();
+    return out + "'";
+  }
+
+  const isDigit = (c) => c >= 48 && c <= 57;
+  const isWord = (c) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
+  const NUMBER = /[+-]?[0-9]+(?:\.[0-9]*(?:E[+-]?[0-9]+)?)?/y;
+
+  /**
+   * The normalized form of a record, attribute or header value (rules 2.8), or with `fixed` its fixed form (10.3),
+   * with raw characters in strings when `edition3`.
+   */
+  function valueForm(text, fixed, edition3) {
+    let out = '', i = 0;
+    const n = text.length;
+    while (i < n) {
+      const c = text.charCodeAt(i);
+      if (c === QUOTE) {
+        const j = stringEnd(text, i, n + 1);
+        if (j < 0) { out += text.slice(i); break; }
+        const s = stringValue(text.slice(i + 1, j));
+        out += fixed ? writeString(s, edition3) : "'" + s.replace(/'/g, "''") + "'";
+        i = j + 1;
+        continue;
+      }
+      if (c === DQUOTE) {
+        const j = text.indexOf('"', i + 1);
+        if (j < 0) { out += text.slice(i); break; }
+        out += text.slice(i, j + 1);
+        i = j + 1;
+        continue;
+      }
+      if (c === HASH && isDigit(text.charCodeAt(i + 1))) {
+        let j = i + 1;
+        while (j < n && isDigit(text.charCodeAt(j))) j++;
+        out += '#' + intForm(text.slice(i + 1, j));
+        i = j;
+        continue;
+      }
+      if (isDigit(c) || ((c === 43 || c === 45) && isDigit(text.charCodeAt(i + 1)))) {
+        NUMBER.lastIndex = i;
+        const tok = NUMBER.exec(text)[0];
+        out += tok.indexOf('.') < 0 ? intForm(tok) : realForm(tok);
+        i += tok.length;
+        continue;
+      }
+      if (isWord(c)) {
+        let j = i + 1;
+        while (j < n && isWord(text.charCodeAt(j))) j++;
+        out += text.slice(i, j);
+        i = j;
+        continue;
+      }
+      if (c === 46) {
+        const j = text.indexOf('.', i + 1);
+        if (j < 0) { out += text.slice(i); break; }
+        out += text.slice(i, j + 1);
+        i = j + 1;
+        continue;
+      }
+      out += text[i];
+      i++;
+    }
+    return out;
+  }
+
+  /** Rules 10.3 for editions 1 and 2: each run of raw characters in a string as \X2\ or \X4\. */
+  function escapeRaw(rec, count) {
+    if (!NON_ASCII.test(rec)) return rec;
+    let out = '', i = 0;
+    const n = rec.length;
+    while (i < n) {
+      const q = rec.indexOf("'", i);
+      if (q < 0) { out += rec.slice(i); break; }
+      out += rec.slice(i, q);
+      const j = stringEnd(rec, q, n + 1);
+      if (j < 0) { out += rec.slice(q); break; }
+      const s = rec.slice(q, j + 1);
+      if (NON_ASCII.test(s)) {
+        count.reencoded++;
+        out += s.replace(/[^\x00-\x7f]+/g, (run) => {
+          const cps = Array.from(run, (ch) => ch.codePointAt(0)), wide = cps.some((cp) => cp > 0xffff);
+          return (wide ? '\\X4\\' : '\\X2\\') + cps.map((cp) => cp.toString(16).toUpperCase().padStart(wide ? 8 : 4, '0')).join('') + '\\X0\\';
+        });
+      } else out += s;
+      i = j + 1;
+    }
+    return out;
+  }
+
   const tables = Object.create(null), nameTables = Object.create(null);
   const SCHEMA_BITS = { IFC2X3: 1, IFC4: 2, IFC4X3: 4 };
 
@@ -2365,13 +2929,37 @@
 
   function now() { return typeof performance !== 'undefined' ? performance.now() : Date.now(); }
 
-  function asModel(x, name) {
-    if (typeof x === 'string') {
-      try { return parse(x); } catch (e) { e.message = name + ': ' + e.message; e.input = name; throw e; }
+  function asModel(x, name, encoding) {
+    if (typeof x === 'string' || ArrayBuffer.isView(x)) {
+      try { return parse(x, { encoding }); } catch (e) {
+        if (e.code === 'IFCMERGE_PARSE') { e.message = name + ': ' + e.message; e.input = name; }
+        throw e;
+      }
     }
     if (x && x.store && Array.isArray(x.header)) return x;
     if (x && Object.prototype.toString.call(x.entities) === '[object Map]' && Array.isArray(x.header)) return fromMap(x);
     throw new TypeError(name + ': expected STEP text or a parsed model');
+  }
+
+  /** The implementation level of a header (rules 10.2) as {v, cc, raw}, or null when it does not read. */
+  function levelOf(header) {
+    const fd = header.find((h) => upper(typeOf(h) || '') === 'FILE_DESCRIPTION');
+    const parts = fd === undefined ? null : splitRecord(fd);
+    const a = parts === null ? undefined : parts.attrs[1];
+    if (a === undefined || a.length < 2 || a.charCodeAt(0) !== QUOTE || a.charCodeAt(a.length - 1) !== QUOTE) return null;
+    const m = /^\s*([0-9]+)\s*;\s*([0-9]+)\s*$/.exec(stringValue(a.slice(1, -1)));
+    return m === null ? null : { v: Number(m[1]), cc: Number(m[2]), raw: a };
+  }
+
+  /** The header with attribute 1 of its FILE_DESCRIPTION set to `value` (rules 8, 10.2). */
+  function withLevel(header, value) {
+    return header.map((h) => {
+      if (upper(typeOf(h) || '') !== 'FILE_DESCRIPTION') return h;
+      const parts = splitRecord(h);
+      if (parts === null || parts.attrs.length < 2) return h;
+      parts.attrs[1] = value;
+      return parts.type + '(' + parts.attrs.join(',') + ')';
+    });
   }
 
   // ------------------------------------------------------------------------------------------------ output
@@ -2399,11 +2987,12 @@
    * Writes the header, then base's entities in ascending id order with `decision(i)` and `record(i, id)`, interleaved
    * with the added entities `adds` (sorted by id), then the trailer (rules 10).
    */
-  function writeFile(header, dataParams, eol, S, decision, record, adds, addRecord) {
+  function writeFile(header, dataParams, eol, S, decision, record, adds, addRecord, transform) {
     const w = createWriter(eol);
+    const tf = transform || ((s) => s);
     w.line('ISO-10303-21;');
     w.line('HEADER;');
-    for (const h of header) w.line(h + ';');
+    for (const h of header) w.line(tf(h) + ';');
     w.line('ENDSEC;');
     w.line('DATA' + (dataParams || '') + ';');
     const spans = S.eol === eol, flags = S.flags, ends = S.ends;
@@ -2411,11 +3000,12 @@
     const flushSpan = () => {
       if (first < 0) return;
       const text = S.srcs[srcNo], start = S.starts[first] - 2 - digitCount(S.ids[first]);
-      w.raw(text.slice(start, ends[last] + 1 + eol.length));
+      const s = text.slice(start, ends[last] + 1 + eol.length);
+      w.raw(transform && NON_ASCII.test(s) ? s.split(eol).map(tf).join(eol) : s);
       first = -1;
     };
     const emit = (i, id) => {
-      while (a < adds.length && adds[a].id < id) { flushSpan(); w.entity(adds[a].id, addRecord(adds[a])); a++; }
+      while (a < adds.length && adds[a].id < id) { flushSpan(); w.entity(adds[a].id, tf(addRecord(adds[a]))); a++; }
       const d = decision(i);
       if (d === DELETED || d === EXCLUDED) return;
       if (d === BASE && spans && (flags[i] & CLEAN) !== 0) {
@@ -2426,7 +3016,7 @@
         return;
       }
       flushSpan();
-      w.entity(id, record(i, id, d));
+      w.entity(id, tf(record(i, id, d)));
     };
     if (S.table !== null) {
       const table = S.table;
@@ -2435,7 +3025,7 @@
       for (let k = 0; k < S.count; k++) { const i = S.perm === null ? k : S.perm[k]; if (!hidden(S, i)) emit(i, S.ids[i]); }
     }
     flushSpan();
-    for (; a < adds.length; a++) w.entity(adds[a].id, addRecord(adds[a]));
+    for (; a < adds.length; a++) w.entity(adds[a].id, tf(addRecord(adds[a])));
     w.line('ENDSEC;');
     w.line('END-ISO-10303-21;');
     return w.end();
@@ -2471,8 +3061,20 @@
     const opt = options || {};
     if (opt.idFloor > MAX_ID) throw new RangeError('idFloor must be at most ' + MAX_ID);
     const t0 = now();
-    const B = asModel(baseIn, 'base'), O = asModel(oursIn, 'ours'), T = asModel(theirsIn, 'theirs');
+    const enc = opt.encodings || {};
+    const B = asModel(baseIn, 'base', enc.base), O = asModel(oursIn, 'ours', enc.ours), T = asModel(theirsIn, 'theirs', enc.theirs);
     const t1 = now();
+    // Values are equal when their normalized forms are (rules 1, 2.8); equal texts need no normalizing.
+    const same = (a, b) => a === b || (typeof a === 'string' && typeof b === 'string' && valueForm(a, false) === valueForm(b, false));
+    // The output's edition (rules 10.2): the lowest among the inputs; raw characters only in edition 3 (10.3).
+    let level = null;
+    for (const m of [B, O, T]) {
+      const l = levelOf(m.header) || { v: 2, cc: 1, raw: null };
+      if (level === null || l.v < level.v || (l.v === level.v && l.cc < level.cc)) level = l;
+    }
+    const edition3 = level.v >= 4;
+    const fixed = (s) => valueForm(s, true, edition3);
+    const encodings = { base: B.encoding || textInfo(''), ours: O.encoding || textInfo(''), theirs: T.encoding || textInfo('') };
     const setMerge = opt.setMerge !== false, partial = opt.partial === true, renumberOurs = opt.renumber !== 'theirs';
     const resolveOwnerHistory = opt.resolveOwnerHistory !== false;
     const schema = schemaKey(B.header), table = setTable(schema);
@@ -2487,7 +3089,7 @@
       const r = { ok: false, text: null, conflicts: list, resolved: [], renumbered: [],
         stats: { base: { entities: B.store.count }, ours: sides.ours, theirs: sides.theirs, renumbered: 0,
           renumberedSide: null, merged: { entities: 0 }, maxId: topIn, attributeMerges: 0, setMerges: 0,
-          conflicts: list.length, resolved: 0, ms: { parse: Math.round(t1 - t0), merge: Math.round(now() - t1), serialize: 0 } } };
+          conflicts: list.length, resolved: 0, encodings, edition: null, reencoded: 0, ms: { parse: Math.round(t1 - t0), merge: Math.round(now() - t1), serialize: 0 } } };
       if (opt.chunks) r.chunks = null;
       return r;
     };
@@ -2508,7 +3110,7 @@
     for (const g of gB.concat(gO, gT)) guardFloor = Math.max(guardFloor, g.id, g.value);
     const SR = renumberOurs ? SO : ST, SK = renumberOurs ? ST : SO;
     const conflicts = [], conflictIds = new Set(), resolved = [], conflictRecords = [];
-    const counts = { attributeMerges: 0, setMerges: 0 };
+    const counts = { attributeMerges: 0, setMerges: 0, reencoded: 0 };
     // Whether v is $ or a reference to an IFCOWNERHISTORY in store S (rules 5.5).
     const ownerRef = (S, v) => {
       if (v === '$') return true;
@@ -2530,7 +3132,7 @@
       const bs = splitRecord(b), os = splitRecord(o), ts = splitRecord(t);
       // Both sides changed the record, and one of them alone gave it another GlobalId: another instance (rules 5.2).
       const otherGid = () => section === 'data' && bs.attrs.length > 0 && GLOBAL_ID.test(bs.attrs[0]) &&
-        (os.attrs[0] !== bs.attrs[0]) !== (ts.attrs[0] !== bs.attrs[0]);
+        !same(os.attrs[0], bs.attrs[0]) !== !same(ts.attrs[0], bs.attrs[0]);
       if (bs === null || os === null || ts === null || bs.type !== os.type || bs.type !== ts.type ||
         bs.attrs.length !== os.attrs.length || bs.attrs.length !== ts.attrs.length || otherGid()) {
         addConflict({ kind: 'entity', section, id, entity: typeOf(b), attribute: null, attributeName: null, ref: null,
@@ -2541,13 +3143,19 @@
       let conflict = false, oAttrs = null, tAttrs = null;
       for (let i = 0; i < n; i++) {
         const bi = bs.attrs[i], oi = os.attrs[i], ti = ts.attrs[i];
-        if (oi === bi || oi === ti) { attrs[i] = ti; continue; }
-        if (ti === bi) { attrs[i] = oi; continue; }
+        const ob = same(oi, bi), tb = same(ti, bi);
+        if (ob && tb) { attrs[i] = bi; continue; }
+        if (ob) { attrs[i] = ti; continue; }
+        if (tb) { attrs[i] = oi; continue; }
+        if (same(oi, ti)) { attrs[i] = oi === ti ? oi : fixed(oi); continue; }
         if (section === 'data' && setMerge && isSetAttribute(table, bs.type, i)) {
           const v = mergeSet(bi, oi, ti);
           if (v !== null) { attrs[i] = v; counts.setMerges++; continue; }
         }
-        if (section === 'header' && bs.type === 'FILE_NAME' && i === 1) { attrs[i] = compareText(oi, ti) > 0 ? oi : ti; continue; }
+        if (section === 'header' && bs.type === 'FILE_NAME' && i === 1) {
+          attrs[i] = (compareText(valueForm(oi, false), valueForm(ti, false)) || compareText(oi, ti)) > 0 ? oi : ti;
+          continue;
+        }
         if (oAttrs === null) {
           oAttrs = oRaw === o ? os.attrs : splitRecord(oRaw).attrs;
           tAttrs = tRaw === t ? ts.attrs : splitRecord(tRaw).attrs;
@@ -2583,7 +3191,7 @@
     for (const j of addedR) {
       const id = SR.ids[j], k = indexOf(SK, id);
       if (k < 0) ownR++;
-      else if (recAt(SK, k) !== recAt(SR, j)) collision = true;
+      else if (!same(recAt(SK, k), recAt(SR, j))) collision = true;
     }
     for (const j of addedK) if (indexOf(SR, SK.ids[j]) < 0) ownK++;
     let map = null, topId = Math.max(SB.maxId, SO.maxId, ST.maxId);
@@ -2615,7 +3223,7 @@
       if (hidden(SB, i)) { decision[i] = EXCLUDED; continue; }
       const id = SB.ids[i], b = recAt(SB, i);
       const oRaw = oRec(id), tRaw = tRec(id);
-      const oc = oRaw !== undefined && oRaw !== b, tc = tRaw !== undefined && tRaw !== b;
+      const oc = oRaw !== undefined && !same(oRaw, b), tc = tRaw !== undefined && !same(tRaw, b);
       if (oRaw === undefined) side.ours.deleted++; else if (oc) side.ours.changed++;
       if (tRaw === undefined) side.theirs.deleted++; else if (tc) side.theirs.changed++;
       if (!oc && !tc && oRaw !== undefined && tRaw !== undefined) { kept++; continue; } // decision BASE
@@ -2654,8 +3262,9 @@
         origin.set(i, 2);
         continue;
       }
-      if (!tc || o === t) {
-        if (oNew) { strings.set(i, o); decision[i] = STRING; } else decision[i] = OURS;
+      if (!tc || same(o, t)) {
+        if (tc && o !== t) { strings.set(i, fixed(o)); decision[i] = STRING; }
+        else if (oNew) { strings.set(i, o); decision[i] = STRING; } else decision[i] = OURS;
         if (!tc) origin.set(i, 1);
         continue;
       }
@@ -2691,7 +3300,9 @@
     const adds = [];
     for (const j of addedR) {
       const id = SR.ids[j];
-      adds.push({ id: moved(id) ? map.get(id) : id, store: SR, j, rewrite: map !== null });
+      const k = moved(id) ? -1 : indexOf(SK, id);
+      adds.push({ id: moved(id) ? map.get(id) : id, store: SR, j, rewrite: map !== null,
+        fixed: k >= 0 && recAt(SK, k) !== recAt(SR, j) });
     }
     for (const j of addedK) {
       const id = SK.ids[j];
@@ -2700,7 +3311,10 @@
     }
     adds.sort((x, y) => x.id - y.id);
     const shared = (id) => !moved(id) && indexOf(SO, id) >= 0 && indexOf(ST, id) >= 0;
-    const addRecord = (x) => (x.rewrite ? rewriteRefs(recAt(x.store, x.j), map) : recAt(x.store, x.j));
+    const addRecord = (x) => {
+      const rec = x.rewrite ? rewriteRefs(recAt(x.store, x.j), map) : recAt(x.store, x.j);
+      return x.fixed ? fixed(rec) : rec;
+    };
 
     // 4. References to deleted entities, in records that a side added or changed (rules 7).
     if (deletions > 0) {
@@ -2776,11 +3390,15 @@
     }
 
     // 5. Header (rules 8).
-    const hb = keyed(B.header), ho = keyed(O.header), ht = keyed(T.header);
+    const lb = levelOf(B.header), lo = levelOf(O.header), held = lb || lo || levelOf(T.header);
+    const neutral = held === null ? null : held.raw;
+    const hb = keyed(neutral === null ? B.header : withLevel(B.header, neutral));
+    const ho = keyed(neutral === null ? O.header : withLevel(O.header, neutral));
+    const ht = keyed(neutral === null ? T.header : withLevel(T.header, neutral));
     const header = [];
     for (const key of hb.keys) {
       const b = hb.map.get(key), o = ho.map.get(key), t = ht.map.get(key);
-      const oc = o !== undefined && o !== b, tc = t !== undefined && t !== b;
+      const oc = o !== undefined && !same(o, b), tc = t !== undefined && !same(t, b);
       if (o === undefined || t === undefined) {
         if (o === undefined && t === undefined) continue;
         if (!(o === undefined ? tc : oc)) continue;
@@ -2789,7 +3407,7 @@
         if (partial) header.push(b);
         continue;
       }
-      const r = !oc ? t : !tc || o === t ? o : mergeAttributes('header', key, b, o, t, o, t);
+      const r = !oc && !tc ? b : !oc ? t : !tc ? o : same(o, t) ? (o === t ? o : fixed(o)) : mergeAttributes('header', key, b, o, t, o, t);
       if (r !== null) header.push(r);
     }
     const addedKeys = [];
@@ -2798,13 +3416,19 @@
     addedKeys.sort(compareText);
     for (const key of addedKeys) {
       const o = ho.map.get(key), t = ht.map.get(key);
-      if (o !== undefined && t !== undefined && o !== t) {
+      if (o !== undefined && t !== undefined && !same(o, t)) {
         addConflict({ kind: 'entity', section: 'header', id: key, entity: typeOf(o), attribute: null, attributeName: null,
           ref: null, base: null, ours: o, theirs: t, deletedBy: null, duplicateIfKept: null });
         continue;
       }
-      header.push(o !== undefined ? o : t);
+      header.push(o !== undefined ? (t !== undefined && o !== t ? fixed(o) : o) : t);
     }
+    // The edition's needs (rules 10.2): parameters of DATA and three header records of edition 2.
+    const needs = B.dataParams !== '' || header.some((h) => /^(FILE_POPULATION|SECTION_LANGUAGE|SECTION_CONTEXT)$/.test(upper(typeOf(h) || '')));
+    if (needs && (level.v < 3 || (level.v === 3 && level.cc < 1))) level = { v: 3, cc: 1, raw: "'3;1'" };
+    const levelText = level.raw === null ? "'2;1'" : level.raw;
+    const hasLevel = levelOf(header) !== null || header.some((h) => upper(typeOf(h) || '') === 'FILE_DESCRIPTION');
+    const outHeader = hasLevel ? withLevel(header, levelText) : header;
 
     // 6. Partial output: deleted entities that conflicts still refer to are restored from base (rules 9.3).
     if (partial && conflicts.length > 0) {
@@ -2856,9 +3480,11 @@
     const ok = conflicts.length === 0;
     let chunks = null;
     if (ok || partial) {
-      chunks = writeFile(header, B.dataParams, B.eol, SB, (i) => decision[i], baseRecord, adds, addRecord);
+      chunks = writeFile(outHeader, B.dataParams, B.eol, SB, (i) => decision[i], baseRecord, adds, addRecord,
+        edition3 ? null : (s) => escapeRaw(s, counts));
+      if (B.bytes) chunks = opt.chunks ? chunks.map(encodeUtf8) : [encodeUtf8(chunks.join(''))];
     }
-    const text = chunks === null || opt.chunks ? null : chunks.join('');
+    const text = chunks === null || opt.chunks ? null : B.bytes ? chunks[0] : chunks.join('');
     const t3 = now();
     const result = {
       ok, text, conflicts, resolved, renumbered: map === null ? [] : Array.from(map),
@@ -2866,7 +3492,8 @@
         base: { entities: nB }, ours: side.ours, theirs: side.theirs,
         renumbered: map === null ? 0 : map.size, renumberedSide: map === null ? null : (renumberOurs ? 'ours' : 'theirs'),
         merged: { entities: kept + adds.length }, maxId: topId, attributeMerges: counts.attributeMerges, setMerges: counts.setMerges,
-        conflicts: conflicts.length, resolved: resolved.length,
+        conflicts: conflicts.length, resolved: resolved.length, encodings,
+        edition: hasLevel ? stringValue(levelText.slice(1, -1)) : null, reencoded: counts.reencoded,
         ms: { parse: Math.round(t1 - t0), merge: Math.round(t2 - t1), serialize: Math.round(t3 - t2) }
       }
     };

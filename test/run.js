@@ -110,6 +110,14 @@ function alone(base, x) {
   return { reborn, entities: kept };
 }
 
+/** Rules 10.3 for a file of edition 1 or 2, as all corpus files are: each run of raw characters in a string escaped. */
+function escapeRaw(text) {
+  return text.replace(/'(?:[^']|'')*'/g, (s) => s.replace(/[^\x00-\x7f]+/g, (run) => {
+    const cps = Array.from(run, (c) => c.codePointAt(0)), wide = cps.some((c) => c > 0xffff);
+    return (wide ? '\\X4\\' : '\\X2\\') + cps.map((c) => c.toString(16).toUpperCase().padStart(wide ? 8 : 4, '0')).join('') + '\\X0\\';
+  }));
+}
+
 function runCase(dir) {
   const read = (f) => fs.readFileSync(path.join(dir, f), 'utf8');
   const info = JSON.parse(read('case.json'));
@@ -167,7 +175,7 @@ function runCase(dir) {
       check('merge(base, ' + name + ', ' + name + '): a conflict on the file for each side', !c.ok && kinds(c) === both, kinds(c));
       continue;
     }
-    const canon = M.serialize({ header: M.parse(x).header, entities: want.entities, dataParams: M.parse(base).dataParams, eol });
+    const canon = escapeRaw(M.serialize({ header: M.parse(x).header, entities: want.entities, dataParams: M.parse(base).dataParams, eol }));
     if (want.reborn.length === 0) {
       check('merge(base, ' + name + ', base) = ' + name, a.ok && a.text === canon, firstDiff(a.text, canon));
       check('merge(base, base, ' + name + ') = ' + name, b.ok && b.text === canon, firstDiff(b.text, canon));

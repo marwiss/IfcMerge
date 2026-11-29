@@ -1,7 +1,7 @@
 ISO-10303-21;
 HEADER;
 FILE_DESCRIPTION(('ViewDefinition [DesignTransferView]'),'2;1');
-FILE_NAME('model.ifc','2026-11-05T10:00:00 🕐',('Author'),('Organisation'),'IfcMerge corpus','IfcMerge corpus 0.1','');
+FILE_NAME('model.ifc','2026-11-05T10:00:00 \X4\0001F550\X0\',('Author'),('Organisation'),'IfcMerge corpus','IfcMerge corpus 0.1','');
 FILE_SCHEMA(('IFC4'));
 ENDSEC;
 DATA;

@@ -120,7 +120,7 @@ class Model:
     """
 
     __slots__ = ('header', 'data_params', 'eol', 'max_id', 'stmts', 'ids', 'table', 'index', 'sorted', 'is_text',
-                 'may_guard', 'guards', 'skip', 'shared_with')
+                 'may_guard', 'guards', 'skip', 'shared_with', 'encoding')
 
     def __init__(self, header, data_params, eol, stmts, ids, is_text, may_guard=True):
         self.may_guard = may_guard  # whether the text may hold guards for STEP ids (rules 4.4)
@@ -138,6 +138,7 @@ class Model:
         self.index = None
         self.sorted = True
         self.is_text = is_text
+        self.encoding = None  # the report of rules 2.6 for the input
 
     @property
     def count(self) -> int:
@@ -286,8 +287,9 @@ def _only_statements(data: bytes, a: int, b: int, stmts: list, eol: bytes) -> bo
 
 
 class _Parser:
-    def __init__(self):
+    def __init__(self, encoding=None):
         self._chunks = []
+        self._encoding = encoding
 
     def push(self, chunk):
         """Adds a piece of the file (bytes or str; all pieces of the same kind)."""
@@ -298,14 +300,14 @@ class _Parser:
         if not self._chunks:
             return _parse(b'', False)
         if isinstance(self._chunks[0], str):
-            return _parse(''.join(self._chunks).encode('utf-8', 'surrogateescape'), True)
-        return _parse(b''.join(self._chunks), False)
+            return parse(''.join(self._chunks))
+        return parse(b''.join(self._chunks), self._encoding)
 
 
-def create_parser() -> _Parser:
+def create_parser(encoding=None) -> _Parser:
     """A parser fed with push(chunk) and finished with end(). Unlike src/ifcmerge.js it collects the pieces and reads
     them at end(), because Python reads a whole file in one call and the fast path needs the text in one piece."""
-    return _Parser()
+    return _Parser(encoding)
 
 
 def _parse(data: bytes, is_text: bool) -> Model:
@@ -429,11 +431,17 @@ def _entity(data, s, e, dirty, stmts, ids, line_at):
     ids.append(id_)
 
 
-def parse(text) -> Model:
-    """Parses a STEP file, given as bytes or str, into a model (rules 2)."""
+def parse(text, encoding=None) -> Model:
+    """Parses a STEP file, given as bytes or str, into a model (rules 2). Bytes are read by `encoding`, or by the
+    encoding decided per file (rules 2.6)."""
     if isinstance(text, str):
-        return _parse(text.encode('utf-8', 'surrogateescape'), True)
-    return _parse(bytes(text), False)
+        model = _parse(text.encode('utf-8', 'surrogateescape'), True)
+        model.encoding = text_info(text)
+        return model
+    data, info = read_bytes(bytes(text), encoding)
+    model = _parse(data, False)
+    model.encoding = info
+    return model
 
 
 # ------------------------------------------------------------------------------------------------ records
@@ -1898,6 +1906,20 @@ TEXT_CODEPAGES = {
         'c0 c1 c2 c3 c4 c5 c6 c7 c8 c9 ca cb cc cd ce cf 11e d1 d2 d3 d4 d5 d6 d7 d8 d9 da db dc 130 15e '
         'df e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 ea eb ec ed ee ef 11f f1 f2 f3 f4 f5 f6 f7 f8 f9 fa fb fc 131 1'
         '5f ff '),
+    'iso-8859-3': ('80 81 82 83 84 85 86 87 88 89 8a 8b 8c 8d 8e 8f 90 91 92 93 94 95 96 97 98 99 9a 9b 9c 9d 9e 9f '
+        'a0 126 2d8 a3 a4 - 124 a7 a8 130 15e 11e 134 ad - 17b b0 127 b2 b3 b4 b5 125 b7 b8 131 15f 11f 1'
+        '35 bd - 17c c0 c1 c2 - c4 10a 108 c7 c8 c9 ca cb cc cd ce cf - d1 d2 d3 d4 120 d6 d7 11c d9 da d'
+        'b dc 16c 15c df e0 e1 e2 - e4 10b 109 e7 e8 e9 ea eb ec ed ee ef - f1 f2 f3 f4 121 f6 f7 11d f9 '
+        'fa fb fc 16d 15d 2d9 '),
+    'iso-8859-6': ('80 81 82 83 84 85 86 87 88 89 8a 8b 8c 8d 8e 8f 90 91 92 93 94 95 96 97 98 99 9a 9b 9c 9d 9e 9f '
+        'a0 - - - a4 - - - - - - - 60c ad - - - - - - - - - - - - - 61b - - - 61f - 621 622 623 624 625 6'
+        '26 627 628 629 62a 62b 62c 62d 62e 62f 630 631 632 633 634 635 636 637 638 639 63a - - - - - 640'
+        ' 641 642 643 644 645 646 647 648 649 64a 64b 64c 64d 64e 64f 650 651 652 - - - - - - - - - - - -'
+        ' - '),
+    'iso-8859-8': ('80 81 82 83 84 85 86 87 88 89 8a 8b 8c 8d 8e 8f 90 91 92 93 94 95 96 97 98 99 9a 9b 9c 9d 9e 9f '
+        'a0 - a2 a3 a4 a5 a6 a7 a8 a9 d7 ab ac ad ae af b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 f7 bb bc bd be - - '
+        '- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 2017 5d0 5d1 5d2 5d3 5d4 5d5 5d6 5d7'
+        ' 5d8 5d9 5da 5db 5dc 5dd 5de 5df 5e0 5e1 5e2 5e3 5e4 5e5 5e6 5e7 5e8 5e9 5ea - - 200e 200f - '),
 }
 TEXT_ALPHABETS = {
     'windows-1252': ('åäöé', 'æøåéèóòô', 'äöåšž', 'äõöüšž', 'äöüß', 'àâæçéèêëîïôœùûüÿ', 'áéíñóúü', 'àèéìíîòóùú', 'áâãàçéêíóôõú', 'áéëïóöü', 'áðéíóúýþæö', 'àçèéíïòóúü',),
@@ -1921,38 +1943,47 @@ TEXT_CHARS = (
     'lLe3 e4=lLe4 e5=lLe5 e6=lLe6 e7=lLe7 e8=lLe8 e9=lLe9 ea=lLea eb=lLeb ec=lLec ed=lLed ee=lLee ef=lLef'
     ' f0=lLf0 f1=lLf1 f2=lLf2 f3=lLf3 f4=lLf4 f5=lLf5 f6=lLf6 f7=c f8=lLf8 f9=lLf9 fa=lLfa fb=lLfb fc=lLf'
     'c fd=lLfd fe=lLfe ff=lLff 100=uL101 101=lL101 102=uL103 103=lL103 104=uL105 105=lL105 106=uL107 107='
-    'lL107 10c=uL10d 10d=lL10d 10e=uL10f 10f=lL10f 110=uL111 111=lL111 112=uL113 113=lL113 116=uL117 117='
-    'lL117 118=uL119 119=lL119 11a=uL11b 11b=lL11b 11e=uL11f 11f=lL11f 122=uL123 123=lL123 128=uL129 129='
-    'lL129 12a=uL12b 12b=lL12b 12e=uL12f 12f=lL12f 130=uL130 131=lL131 136=uL137 137=lL137 138=lL138 139='
-    'uL13a 13a=lL13a 13b=uL13c 13c=lL13c 13d=uL13e 13e=lL13e 141=uL142 142=lL142 143=uL144 144=lL144 145='
-    'uL146 146=lL146 147=uL148 148=lL148 14a=uL14b 14b=lL14b 14c=uL14d 14d=lL14d 150=uL151 151=lL151 152='
-    'uL153 153=lL153 154=uL155 155=lL155 156=uL157 157=lL157 158=uL159 159=lL159 15a=uL15b 15b=lL15b 15e='
-    'uL15f 15f=lL15f 160=uL161 161=lL161 162=uL163 163=lL163 164=uL165 165=lL165 166=uL167 167=lL167 168='
-    'uL169 169=lL169 16a=uL16b 16b=lL16b 16e=uL16f 16f=lL16f 170=uL171 171=lL171 172=uL173 173=lL173 178='
-    'uLff 179=uL17a 17a=lL17a 17b=uL17c 17c=lL17c 17d=uL17e 17e=lL17e 192=lL192 2c6=oO2c6 2c7=oO2c7 2d8=s'
-    ' 2d9=s 2db=s 2dc=s 2dd=s 37a=oG37a 384=s 385=s 386=uG3ac 388=uG3ad 389=uG3ae 38a=uG3af 38c=uG3cc 38e'
-    '=uG3cd 38f=uG3ce 390=lG390 391=uG3b1 392=uG3b2 393=uG3b3 394=uG3b4 395=uG3b5 396=uG3b6 397=uG3b7 398'
-    '=uG3b8 399=uG3b9 39a=uG3ba 39b=uG3bb 39c=uG3bc 39d=uG3bd 39e=uG3be 39f=uG3bf 3a0=uG3c0 3a1=uG3c1 3a3'
-    '=uG3c3 3a4=uG3c4 3a5=uG3c5 3a6=uG3c6 3a7=uG3c7 3a8=uG3c8 3a9=uG3c9 3aa=uG3ca 3ab=uG3cb 3ac=lG3ac 3ad'
-    '=lG3ad 3ae=lG3ae 3af=lG3af 3b0=lG3b0 3b1=lG3b1 3b2=lG3b2 3b3=lG3b3 3b4=lG3b4 3b5=lG3b5 3b6=lG3b6 3b7'
-    '=lG3b7 3b8=lG3b8 3b9=lG3b9 3ba=lG3ba 3bb=lG3bb 3bc=lG3bc 3bd=lG3bd 3be=lG3be 3bf=lG3bf 3c0=lG3c0 3c1'
-    '=lG3c1 3c2=lG3c2 3c3=lG3c3 3c4=lG3c4 3c5=lG3c5 3c6=lG3c6 3c7=lG3c7 3c8=lG3c8 3c9=lG3c9 3ca=lG3ca 3cb'
-    '=lG3cb 3cc=lG3cc 3cd=lG3cd 3ce=lG3ce 401=uC451 402=uC452 403=uC453 404=uC454 405=uC455 406=uC456 407'
-    '=uC457 408=uC458 409=uC459 40a=uC45a 40b=uC45b 40c=uC45c 40e=uC45e 40f=uC45f 410=uC430 411=uC431 412'
-    '=uC432 413=uC433 414=uC434 415=uC435 416=uC436 417=uC437 418=uC438 419=uC439 41a=uC43a 41b=uC43b 41c'
-    '=uC43c 41d=uC43d 41e=uC43e 41f=uC43f 420=uC440 421=uC441 422=uC442 423=uC443 424=uC444 425=uC445 426'
-    '=uC446 427=uC447 428=uC448 429=uC449 42a=uC44a 42b=uC44b 42c=uC44c 42d=uC44d 42e=uC44e 42f=uC44f 430'
-    '=lC430 431=lC431 432=lC432 433=lC433 434=lC434 435=lC435 436=lC436 437=lC437 438=lC438 439=lC439 43a'
-    '=lC43a 43b=lC43b 43c=lC43c 43d=lC43d 43e=lC43e 43f=lC43f 440=lC440 441=lC441 442=lC442 443=lC443 444'
-    '=lC444 445=lC445 446=lC446 447=lC447 448=lC448 449=lC449 44a=lC44a 44b=lC44b 44c=lC44c 44d=lC44d 44e'
-    '=lC44e 44f=lC44f 451=lC451 452=lC452 453=lC453 454=lC454 455=lC455 456=lC456 457=lC457 458=lC458 459'
-    '=lC459 45a=lC45a 45b=lC45b 45c=lC45c 45e=lC45e 45f=lC45f 490=uC491 491=lC491 2013=c 2014=c 2015=s 20'
-    '18=c 2019=c 201a=c 201c=c 201d=c 201e=c 2020=s 2021=s 2022=c 2026=c 2030=c 2039=c 203a=c 20ac=c 20af'
-    '=s 2116=s 2122=c 2219=s 221a=s 2248=s 2264=s 2265=s 2320=s 2321=s 2500=s 2502=s 250c=s 2510=s 2514=s'
-    ' 2518=s 251c=s 2524=s 252c=s 2534=s 253c=s 2550=s 2551=s 2552=s 2553=s 2554=s 2555=s 2556=s 2557=s 2'
-    '558=s 2559=s 255a=s 255b=s 255c=s 255d=s 255e=s 255f=s 2560=s 2561=s 2562=s 2563=s 2564=s 2565=s 256'
-    '6=s 2567=s 2568=s 2569=s 256a=s 256b=s 256c=s 2580=s 2584=s 2588=s 258c=s 2590=s 2591=s 2592=s 2593='
-    's 25a0=s '
+    'lL107 108=uL109 109=lL109 10a=uL10b 10b=lL10b 10c=uL10d 10d=lL10d 10e=uL10f 10f=lL10f 110=uL111 111='
+    'lL111 112=uL113 113=lL113 116=uL117 117=lL117 118=uL119 119=lL119 11a=uL11b 11b=lL11b 11c=uL11d 11d='
+    'lL11d 11e=uL11f 11f=lL11f 120=uL121 121=lL121 122=uL123 123=lL123 124=uL125 125=lL125 126=uL127 127='
+    'lL127 128=uL129 129=lL129 12a=uL12b 12b=lL12b 12e=uL12f 12f=lL12f 130=uL130 131=lL131 134=uL135 135='
+    'lL135 136=uL137 137=lL137 138=lL138 139=uL13a 13a=lL13a 13b=uL13c 13c=lL13c 13d=uL13e 13e=lL13e 141='
+    'uL142 142=lL142 143=uL144 144=lL144 145=uL146 146=lL146 147=uL148 148=lL148 14a=uL14b 14b=lL14b 14c='
+    'uL14d 14d=lL14d 150=uL151 151=lL151 152=uL153 153=lL153 154=uL155 155=lL155 156=uL157 157=lL157 158='
+    'uL159 159=lL159 15a=uL15b 15b=lL15b 15c=uL15d 15d=lL15d 15e=uL15f 15f=lL15f 160=uL161 161=lL161 162='
+    'uL163 163=lL163 164=uL165 165=lL165 166=uL167 167=lL167 168=uL169 169=lL169 16a=uL16b 16b=lL16b 16c='
+    'uL16d 16d=lL16d 16e=uL16f 16f=lL16f 170=uL171 171=lL171 172=uL173 173=lL173 178=uLff 179=uL17a 17a=l'
+    'L17a 17b=uL17c 17c=lL17c 17d=uL17e 17e=lL17e 192=lL192 2c6=oO2c6 2c7=oO2c7 2d8=s 2d9=s 2db=s 2dc=s 2'
+    'dd=s 37a=oG37a 384=s 385=s 386=uG3ac 388=uG3ad 389=uG3ae 38a=uG3af 38c=uG3cc 38e=uG3cd 38f=uG3ce 390'
+    '=lG390 391=uG3b1 392=uG3b2 393=uG3b3 394=uG3b4 395=uG3b5 396=uG3b6 397=uG3b7 398=uG3b8 399=uG3b9 39a'
+    '=uG3ba 39b=uG3bb 39c=uG3bc 39d=uG3bd 39e=uG3be 39f=uG3bf 3a0=uG3c0 3a1=uG3c1 3a3=uG3c3 3a4=uG3c4 3a5'
+    '=uG3c5 3a6=uG3c6 3a7=uG3c7 3a8=uG3c8 3a9=uG3c9 3aa=uG3ca 3ab=uG3cb 3ac=lG3ac 3ad=lG3ad 3ae=lG3ae 3af'
+    '=lG3af 3b0=lG3b0 3b1=lG3b1 3b2=lG3b2 3b3=lG3b3 3b4=lG3b4 3b5=lG3b5 3b6=lG3b6 3b7=lG3b7 3b8=lG3b8 3b9'
+    '=lG3b9 3ba=lG3ba 3bb=lG3bb 3bc=lG3bc 3bd=lG3bd 3be=lG3be 3bf=lG3bf 3c0=lG3c0 3c1=lG3c1 3c2=lG3c2 3c3'
+    '=lG3c3 3c4=lG3c4 3c5=lG3c5 3c6=lG3c6 3c7=lG3c7 3c8=lG3c8 3c9=lG3c9 3ca=lG3ca 3cb=lG3cb 3cc=lG3cc 3cd'
+    '=lG3cd 3ce=lG3ce 401=uC451 402=uC452 403=uC453 404=uC454 405=uC455 406=uC456 407=uC457 408=uC458 409'
+    '=uC459 40a=uC45a 40b=uC45b 40c=uC45c 40e=uC45e 40f=uC45f 410=uC430 411=uC431 412=uC432 413=uC433 414'
+    '=uC434 415=uC435 416=uC436 417=uC437 418=uC438 419=uC439 41a=uC43a 41b=uC43b 41c=uC43c 41d=uC43d 41e'
+    '=uC43e 41f=uC43f 420=uC440 421=uC441 422=uC442 423=uC443 424=uC444 425=uC445 426=uC446 427=uC447 428'
+    '=uC448 429=uC449 42a=uC44a 42b=uC44b 42c=uC44c 42d=uC44d 42e=uC44e 42f=uC44f 430=lC430 431=lC431 432'
+    '=lC432 433=lC433 434=lC434 435=lC435 436=lC436 437=lC437 438=lC438 439=lC439 43a=lC43a 43b=lC43b 43c'
+    '=lC43c 43d=lC43d 43e=lC43e 43f=lC43f 440=lC440 441=lC441 442=lC442 443=lC443 444=lC444 445=lC445 446'
+    '=lC446 447=lC447 448=lC448 449=lC449 44a=lC44a 44b=lC44b 44c=lC44c 44d=lC44d 44e=lC44e 44f=lC44f 451'
+    '=lC451 452=lC452 453=lC453 454=lC454 455=lC455 456=lC456 457=lC457 458=lC458 459=lC459 45a=lC45a 45b'
+    '=lC45b 45c=lC45c 45e=lC45e 45f=lC45f 490=uC491 491=lC491 5d0=oO5d0 5d1=oO5d1 5d2=oO5d2 5d3=oO5d3 5d4'
+    '=oO5d4 5d5=oO5d5 5d6=oO5d6 5d7=oO5d7 5d8=oO5d8 5d9=oO5d9 5da=oO5da 5db=oO5db 5dc=oO5dc 5dd=oO5dd 5de'
+    '=oO5de 5df=oO5df 5e0=oO5e0 5e1=oO5e1 5e2=oO5e2 5e3=oO5e3 5e4=oO5e4 5e5=oO5e5 5e6=oO5e6 5e7=oO5e7 5e8'
+    '=oO5e8 5e9=oO5e9 5ea=oO5ea 60c=s 61b=s 61f=s 621=oO621 622=oO622 623=oO623 624=oO624 625=oO625 626=o'
+    'O626 627=oO627 628=oO628 629=oO629 62a=oO62a 62b=oO62b 62c=oO62c 62d=oO62d 62e=oO62e 62f=oO62f 630=o'
+    'O630 631=oO631 632=oO632 633=oO633 634=oO634 635=oO635 636=oO636 637=oO637 638=oO638 639=oO639 63a=o'
+    'O63a 640=oO640 641=oO641 642=oO642 643=oO643 644=oO644 645=oO645 646=oO646 647=oO647 648=oO648 649=o'
+    'O649 64a=oO64a 64b=s 64c=s 64d=s 64e=s 64f=s 650=s 651=s 652=s 200e=s 200f=s 2013=c 2014=c 2015=s 20'
+    '17=s 2018=c 2019=c 201a=c 201c=c 201d=c 201e=c 2020=s 2021=s 2022=c 2026=c 2030=c 2039=c 203a=c 20ac'
+    '=c 20af=s 2116=s 2122=c 2219=s 221a=s 2248=s 2264=s 2265=s 2320=s 2321=s 2500=s 2502=s 250c=s 2510=s'
+    ' 2514=s 2518=s 251c=s 2524=s 252c=s 2534=s 253c=s 2550=s 2551=s 2552=s 2553=s 2554=s 2555=s 2556=s 2'
+    '557=s 2558=s 2559=s 255a=s 255b=s 255c=s 255d=s 255e=s 255f=s 2560=s 2561=s 2562=s 2563=s 2564=s 256'
+    '5=s 2566=s 2567=s 2568=s 2569=s 256a=s 256b=s 256c=s 2580=s 2584=s 2588=s 258c=s 2590=s 2591=s 2592='
+    's 2593=s 25a0=s '
 )
 NFC_DECOMPOSITIONS = (
     'c0:41,300+ c1:41,301+ c2:41,302+ c3:41,303+ c4:41,308+ c5:41,30a+ c7:43,327+ c8:45,300+ c9:45,301+ c'
@@ -2252,6 +2283,505 @@ NFC_CLASSES = (
 )
 # END TEXT TABLES
 
+
+# ------------------------------------------------------------------------------------------------ text
+
+# The names that the option encodings takes (rules 13), and the parts of ISO 8859 that \PA\ to \PI\ select (2.8).
+ENCODING_NAMES = TEXT_CANDIDATES + ('iso-8859-1', 'iso-8859-4', 'iso-8859-9', 'utf-8')
+_PARTS = {'A': 'iso-8859-1', 'B': 'iso-8859-2', 'C': 'iso-8859-3', 'D': 'iso-8859-4', 'E': 'iso-8859-5',
+          'F': 'iso-8859-6', 'G': 'iso-8859-7', 'H': 'iso-8859-8', 'I': 'iso-8859-9'}
+_text_data = None
+
+
+def _texts():
+    """The byte tables, the classes of their characters, the alphabets and the NFC data, read once."""
+    global _text_data
+    if _text_data is not None:
+        return _text_data
+    pages = {name: tuple(-1 if h == '-' else int(h, 16) for h in s.split()) for name, s in TEXT_CODEPAGES.items()}
+    chars = {}
+    for e in ''.join(TEXT_CHARS).split():
+        k = e.index('=')
+        v = e[k + 1:]
+        chars[int(e[:k], 16)] = ((v, 0, 0) if len(v) == 1 else
+                                 (v[0], {'L': 1, 'C': 2, 'G': 4}.get(v[1], 8), int(v[2:], 16)))
+    alphabets = {name: tuple(frozenset(map(ord, s)) for s in groups) for name, groups in TEXT_ALPHABETS.items()}
+    decomp, compose, ccc = {}, {}, {}
+    for e in ''.join(NFC_DECOMPOSITIONS).split():
+        k = e.index(':')
+        plus = e.endswith('+')
+        parts = tuple(int(h, 16) for h in e[k + 1:len(e) - plus].split(','))
+        cp = int(e[:k], 16)
+        decomp[cp] = parts
+        if plus:
+            compose[(parts[0], parts[1])] = cp
+    for e in ''.join(NFC_CLASSES).split():
+        k = e.index(':')
+        r = e[:k].split('-')
+        a = int(r[0], 16)
+        for cp in range(a, (int(r[1], 16) if len(r) > 1 else a) + 1):
+            ccc[cp] = int(e[k + 1:])
+    _text_data = (pages, chars, alphabets, decomp, compose, ccc)
+    return _text_data
+
+
+# ---------------------------------------------------------------- encodings of the input (rules 2.6, 2.7)
+
+def _utf8_length(b: bytes, i: int, e: int) -> int:
+    """The length of the well-formed UTF-8 sequence at b[i], or 0 when there is none (Unicode table 3-7)."""
+    c = b[i]
+    lo, hi = 0x80, 0xbf
+    if 0xc2 <= c <= 0xdf:
+        n = 2
+    elif 0xe0 <= c <= 0xef:
+        n = 3
+        if c == 0xe0:
+            lo = 0xa0
+        elif c == 0xed:
+            hi = 0x9f
+    elif 0xf0 <= c <= 0xf4:
+        n = 4
+        if c == 0xf0:
+            lo = 0x90
+        elif c == 0xf4:
+            hi = 0x8f
+    else:
+        return 0
+    if i + n > e or not lo <= b[i + 1] <= hi:
+        return 0
+    for k in range(2, n):
+        if b[i + k] & 0xc0 != 0x80:
+            return 0
+    return n
+
+
+def _utf8_valid(b: bytes) -> bool:
+    try:
+        b.decode('utf-8')
+        return True
+    except UnicodeDecodeError:
+        return False
+
+
+def _decode_utf8(b: bytes, info: dict) -> str:
+    """b in UTF-8; a byte that is no part of a well-formed sequence gives U+FFFD and counts (rules 2.6)."""
+    try:
+        return b.decode('utf-8')
+    except UnicodeDecodeError:
+        pass
+    out, i, e = [], 0, len(b)
+    while i < e:
+        c = b[i]
+        if c < 0x80:
+            j = i
+            while j < e and b[j] < 0x80:
+                j += 1
+            out.append(b[i:j].decode('ascii'))
+            i = j
+            continue
+        n = _utf8_length(b, i, e)
+        if n == 0:
+            out.append('�')
+            info['replaced'] += 1
+            i += 1
+        else:
+            out.append(b[i:i + n].decode('utf-8'))
+            i += n
+    return ''.join(out)
+
+
+def _decode_page(b: bytes, page, info: dict) -> str:
+    """b by a byte table; a byte the table does not define gives U+FFFD and counts (rules 2.6)."""
+    table = {0x80 + k: ('�' if cp < 0 else chr(cp)) for k, cp in enumerate(page)}
+    info['replaced'] += sum(b.count(bytes([0x80 + k])) for k, cp in enumerate(page) if cp < 0)
+    return b.decode('latin-1').translate(table)
+
+
+_BYTE_STRINGS = re.compile(rb"'((?:[^']|'')*)'|/\*.*?\*/", re.S)
+
+
+def _score_string(b: bytes, page, alphabets, chars) -> int:
+    """The score of a single-byte encoding for the bytes of one string (rules 2.7)."""
+    score = n = scripts = flips = 0
+    lowers = []
+    prev_lower = False
+
+    def flush():
+        nonlocal score, n, scripts, lowers, prev_lower, flips
+        if n > 0:
+            if scripts & (scripts - 1):
+                score -= 10 * n
+            else:
+                score += 10 * n if any(all(c in a for c in lowers) for a in alphabets) else n
+        score -= 5 * flips
+        n = scripts = flips = 0
+        lowers = []
+        prev_lower = False
+
+    for c in b:
+        if c < 0x80:
+            if 65 <= c <= 90:
+                kind = 'u'
+            elif 97 <= c <= 122:
+                kind = 'l'
+            else:
+                flush()
+                continue
+            scripts |= 1
+        else:
+            cp = page[c - 0x80]
+            ch = None if cp < 0 else chars[cp]
+            if ch is None or ch[0] == 'x':
+                score -= 100
+                flush()
+                continue
+            if ch[0] == 'c':
+                flush()
+                continue
+            if ch[0] == 's':
+                score -= 2
+                flush()
+                continue
+            kind = ch[0]
+            scripts |= ch[1]
+            n += 1
+            lowers.append(ch[2])
+        if kind == 'u' and prev_lower:
+            flips += 1
+        prev_lower = kind == 'l'
+    flush()
+    return score
+
+
+def read_bytes(b: bytes, given=None):
+    """Reads a file given as bytes: its text in UTF-8, by the encoding given or decided per file (rules 2.6), and
+    the report {'encoding', 'certain', 'mixed', 'replaced'}."""
+    info = {'encoding': 'ascii', 'certain': True, 'mixed': False, 'replaced': 0}
+    if b[:2] in (b'\xff\xfe', b'\xfe\xff'):
+        raise ParseError('UTF-16 is not supported', 1)
+    if given is not None:
+        if given not in ENCODING_NAMES:
+            raise ValueError(f'Unknown encoding {given}')
+        info['encoding'] = given
+        text = _decode_utf8(b, info) if given == 'utf-8' else _decode_page(b, _texts()[0][given], info)
+        return text.encode('utf-8'), info
+    if b.isascii():
+        return b, info
+    if _utf8_valid(b):
+        info['encoding'] = 'utf-8'
+        return b, info
+    # Scored: the strings with bytes from 0x80, each marked when it is well-formed UTF-8 (rules 2.6, step 4).
+    pages, chars, alphabets = _texts()[:3]
+    own = []
+    for m in _BYTE_STRINGS.finditer(b):
+        if m.group(1) is None:
+            continue
+        s = m.group(1)
+        if not s.isascii():
+            own.append((m.start(1), m.end(1), _utf8_valid(s)))
+    best, best_score = None, 0
+    for name in TEXT_CANDIDATES:
+        page, alpha = pages[name], alphabets[name]
+        score = sum(_score_string(b[s:e], page, alpha, chars) for s, e, utf8 in own if not utf8)
+        if best is None or score > best_score:
+            best, best_score = name, score
+    info['encoding'] = best
+    info['certain'] = False
+    page = pages[best]
+    parts, at = [], 0
+    for s, e, utf8 in own:
+        if not utf8:
+            continue
+        parts.append(_decode_page(b[at:s], page, info))
+        parts.append(b[s:e].decode('utf-8'))
+        at = e
+        info['mixed'] = True
+    parts.append(_decode_page(b[at:], page, info))
+    return ''.join(parts).encode('utf-8'), info
+
+
+def text_info(text: str) -> dict:
+    """The report of rules 2.6 for an input given as text: ASCII or UTF-8, as its text would be in UTF-8."""
+    return {'encoding': 'ascii' if text.isascii() else 'utf-8', 'certain': True, 'mixed': False, 'replaced': 0}
+
+
+# ---------------------------------------------------------------- normalized form (rules 2.8)
+
+_SBASE, _LBASE, _VBASE, _TBASE, _NCOUNT, _TCOUNT = 0xac00, 0x1100, 0x1161, 0x11a7, 588, 28
+
+
+def nfc(s: str) -> str:
+    """s in Unicode Normalization Form C, with the tables of Unicode 16.0."""
+    decomp, compose, ccc = _texts()[3:]
+    cps = []
+
+    def decompose(cp):
+        if _SBASE <= cp < _SBASE + 11172:
+            k = cp - _SBASE
+            cps.append(_LBASE + k // _NCOUNT)
+            cps.append(_VBASE + (k % _NCOUNT) // _TCOUNT)
+            if k % _TCOUNT:
+                cps.append(_TBASE + k % _TCOUNT)
+            return
+        d = decomp.get(cp)
+        if d is None:
+            cps.append(cp)
+            return
+        for x in d:
+            decompose(x)
+
+    for ch in s:
+        decompose(ord(ch))
+    cls = lambda cp: ccc.get(cp, 0)
+    # Canonical order: a stable sort of each run of characters with a combining class above zero.
+    for i in range(1, len(cps)):
+        c = cls(cps[i])
+        if c == 0:
+            continue
+        j = i
+        while j > 0 and cls(cps[j - 1]) > c:
+            cps[j], cps[j - 1] = cps[j - 1], cps[j]
+            j -= 1
+    out = []
+    starter, last = -1, 0
+    for cp in cps:
+        c = cls(cp)
+        if starter >= 0 and not (len(out) - 1 > starter and last >= c):
+            st = out[starter]
+            comp = -1
+            if _LBASE <= st < _LBASE + 19 and _VBASE <= cp < _VBASE + 21:
+                comp = _SBASE + ((st - _LBASE) * 21 + (cp - _VBASE)) * _TCOUNT
+            elif _SBASE <= st < _SBASE + 11172 and (st - _SBASE) % _TCOUNT == 0 and _TBASE < cp < _TBASE + _TCOUNT:
+                comp = st + (cp - _TBASE)
+            else:
+                comp = compose.get((st, cp), -1)
+            if comp >= 0:
+                out[starter] = comp
+                continue
+        if c == 0:
+            starter = len(out)
+        out.append(cp)
+        last = c
+    return ''.join(map(chr, out))
+
+
+_SEQ_S = re.compile(r'\\S\\([\x20-\x7e])')
+_SEQ_P = re.compile(r'\\P([A-I])\\')
+_SEQ_X = re.compile(r'\\X\\([0-9A-Fa-f]{2})')
+_SEQ_X2 = re.compile(r'\\X2\\((?:[0-9A-Fa-f]{4})+)\\X0\\')
+_SEQ_X4 = re.compile(r'\\X4\\((?:[0-9A-Fa-f]{8})+)\\X0\\')
+
+
+def decode_string(s: str) -> str:
+    """The characters a string's content stands for, decoded (rules 2.8), not yet normalized."""
+    if '\\' not in s:
+        return s.replace("''", "'")
+    pages = _texts()[0]
+    page = pages['iso-8859-1']
+    out, i, n = [], 0, len(s)
+    while i < n:
+        c = s[i]
+        if c == "'" and s[i + 1:i + 2] == "'":
+            out.append("'")
+            i += 2
+            continue
+        if c != '\\':
+            out.append(c)
+            i += 1
+            continue
+        if s[i + 1:i + 2] == '\\':
+            out.append('\\')
+            i += 2
+            continue
+        m = _SEQ_S.match(s, i)
+        if m:
+            cp = page[ord(m.group(1))]
+            out.append('�' if cp < 0 else chr(cp))
+            i = m.end()
+            continue
+        m = _SEQ_P.match(s, i)
+        if m:
+            page = pages[_PARTS[m.group(1)]]
+            i = m.end()
+            continue
+        m = _SEQ_X.match(s, i)
+        if m:
+            out.append(chr(int(m.group(1), 16)))
+            i = m.end()
+            continue
+        m = _SEQ_X2.match(s, i)
+        if m:
+            units = [int(m.group(1)[k:k + 4], 16) for k in range(0, len(m.group(1)), 4)]
+            k = 0
+            while k < len(units):
+                u = units[k]
+                if 0xd800 <= u <= 0xdbff and k + 1 < len(units) and 0xdc00 <= units[k + 1] <= 0xdfff:
+                    out.append(chr(0x10000 + ((u - 0xd800) << 10) + (units[k + 1] - 0xdc00)))
+                    k += 2
+                    continue
+                out.append('�' if 0xd800 <= u <= 0xdfff else chr(u))
+                k += 1
+            i = m.end()
+            continue
+        m = _SEQ_X4.match(s, i)
+        if m:
+            for k in range(0, len(m.group(1)), 8):
+                cp = int(m.group(1)[k:k + 8], 16)
+                out.append('�' if cp > 0x10ffff or 0xd800 <= cp <= 0xdfff else chr(cp))
+            i = m.end()
+            continue
+        out.append('\\')
+        i += 1
+    return ''.join(out)
+
+
+def string_value(content: str) -> str:
+    """The characters a string's content stands for, in NFC (rules 2.8)."""
+    s = decode_string(content)
+    return s if s.isascii() else nfc(s)
+
+
+def _shortest_digits(x: float):
+    """The digits and the decimal exponent of a positive finite number, from its shortest text (rules 2.8)."""
+    s = repr(x)
+    k = s.find('e')
+    mant, ex = (s, 0) if k < 0 else (s[:k], int(s[k + 1:]))
+    p = mant.find('.')
+    digits = mant if p < 0 else mant[:p] + mant[p + 1:]
+    point = (len(mant) if p < 0 else p) + ex
+    lead = 0
+    while lead < len(digits) - 1 and digits[lead] == '0':
+        lead += 1
+    digits = digits[lead:].rstrip('0') or '0'
+    return digits, point - lead - 1
+
+
+def _real_text(digits: str, e10: int) -> str:
+    """A real from its significant digits and the exponent of the first one, as 10.3 writes it."""
+    if -5 <= e10 <= 14:
+        if e10 < 0:
+            return '0.' + '0' * (-e10 - 1) + digits
+        return digits[:e10 + 1].ljust(e10 + 1, '0') + '.' + digits[e10 + 1:]
+    return _e_text(digits, e10)
+
+
+def _e_text(digits: str, e10: int) -> str:
+    return digits[0] + '.' + digits[1:] + 'E' + ('-' if e10 < 0 else '') + str(abs(e10)).zfill(2)
+
+
+_REAL = re.compile(r'([+-]?)([0-9]+)\.([0-9]*)(?:E([+-]?[0-9]+))?')
+_INT = re.compile(r'([+-]?)0*([0-9]+)')
+
+
+def _real_form(tok: str) -> str:
+    """The normalized form of a real (rules 2.8): its shortest binary64 text, or its exact decimal."""
+    m = _REAL.fullmatch(tok)
+    if m is None or (m.group(4) is not None and len(m.group(4).lstrip('+-').lstrip('0')) > 9):
+        return tok
+    sign = '-' if m.group(1) == '-' else ''
+    digits = (m.group(2) + m.group(3)).lstrip('0')
+    exp = (0 if m.group(4) is None else int(m.group(4))) - len(m.group(3))
+    if not digits:
+        return '0.'
+    t = digits.rstrip('0')
+    exp += len(digits) - len(t)
+    digits = t
+    if len(digits) <= 20:
+        x = float(digits + 'e' + str(exp))
+        if x == 0:
+            return '0.'
+        if x != float('inf'):
+            return sign + _real_text(*_shortest_digits(x))
+    return sign + _e_text(digits, exp + len(digits) - 1)
+
+
+def _int_form(tok: str) -> str:
+    """The normalized form of an integer or of the digits of a reference (rules 2.8)."""
+    m = _INT.fullmatch(tok)
+    if m is None:
+        return tok
+    return '0' if m.group(2) == '0' else ('-' if m.group(1) == '-' else '') + m.group(2)
+
+
+def _hex_run(run) -> str:
+    """A run of characters from U+0080 as \\X2\\ or \\X4\\ (rules 10.3)."""
+    cps = [ord(c) for c in run]
+    if any(cp > 0xffff for cp in cps):
+        return '\\X4\\' + ''.join('%08X' % cp for cp in cps) + '\\X0\\'
+    return '\\X2\\' + ''.join('%04X' % cp for cp in cps) + '\\X0\\'
+
+
+def _write_string(s: str, edition3: bool) -> str:
+    """A decoded string written again: as the fixed form of 10.3, raw characters only in edition 3."""
+    out, run = ["'"], []
+    for ch in s:
+        cp = ord(ch)
+        if cp >= 0x80:
+            if edition3:
+                out.append(ch)
+            else:
+                run.append(ch)
+            continue
+        if run:
+            out.append(_hex_run(run))
+            run = []
+        if cp < 32 or cp == 127:
+            out.append('\\X\\%02X' % cp)
+        elif ch == "'":
+            out.append("''")
+        elif ch == '\\':
+            out.append('\\\\')
+        else:
+            out.append(ch)
+    if run:
+        out.append(_hex_run(run))
+    out.append("'")
+    return ''.join(out)
+
+
+_VALUE_TOKENS = re.compile(r"""'(?:[^']|'')*'|"[^"]*"|#[0-9]+|[+-]?[0-9]+(?:\.[0-9]*(?:E[+-]?[0-9]+)?)?|[A-Za-z0-9_]+"""
+                           r"""|\.[^.]*\.|.""", re.S)
+
+
+def value_form(rec: bytes, fixed: bool = False, edition3: bool = False):
+    """The normalized form of a record, attribute or header value (rules 2.8) as str, or with `fixed` its fixed form
+    (10.3) as bytes, with raw characters in strings when `edition3`."""
+    text = rec.decode('utf-8', 'surrogateescape')
+    out = []
+    for tok in _VALUE_TOKENS.findall(text):
+        c = tok[0]
+        if c == "'" and len(tok) > 1:
+            s = string_value(tok[1:-1])
+            out.append(_write_string(s, edition3) if fixed else "'" + s.replace("'", "''") + "'")
+        elif c == '#' and len(tok) > 1:
+            out.append('#' + _int_form(tok[1:]))
+        elif c.isdigit() and c.isascii() or (c in '+-' and len(tok) > 1):
+            out.append(_int_form(tok) if '.' not in tok else _real_form(tok))
+        else:
+            out.append(tok)
+    s = ''.join(out)
+    return s.encode('utf-8', 'surrogateescape') if fixed else s
+
+
+def escape_raw(rec: bytes, count: dict) -> bytes:
+    """Rules 10.3 for editions 1 and 2: each run of raw characters in a string as \\X2\\ or \\X4\\."""
+    if rec.isascii():
+        return rec
+    text = rec.decode('utf-8', 'surrogateescape')
+
+    def one(m):
+        s = m.group(0)
+        if s.isascii():
+            return s
+        count['reencoded'] += 1
+        return _NON_ASCII_RUN.sub(lambda r: _hex_run(r.group(0)), s)
+
+    return _STRING_TOKEN.sub(one, text).encode('utf-8', 'surrogateescape')
+
+
+_STRING_TOKEN = re.compile(r"'(?:[^']|'')*'", re.S)
+_NON_ASCII_RUN = re.compile(r'[^\x00-\x7f]+')
+
 _TABLES = {}
 _NAME_TABLES = {}
 _SCHEMA_ID = re.compile(rb"^[^(]*\(\('([^']*)'")
@@ -2420,12 +2950,12 @@ def share_statements(S: Model, base: Model) -> Model:
     return S
 
 
-def parse_input(x, name: str) -> Model:
+def parse_input(x, name: str, encoding=None) -> Model:
     """The model of one of merge's inputs (STEP text or an already parsed model); a parse error names the input:
     `name` is 'base', 'ours' or 'theirs'."""
     if isinstance(x, (str, bytes, bytearray)):
         try:
-            return parse(x)
+            return parse(x, encoding)
         except ParseError as e:
             e.args = (f'{name}: {e.args[0]}',)
             e.input = name
@@ -2435,6 +2965,31 @@ def parse_input(x, name: str) -> Model:
     if isinstance(x, Mapping) and 'entities' in x and 'header' in x:
         return from_map(x)
     raise TypeError(f'{name}: expected STEP text or a parsed model')
+
+
+def level_of(header):
+    """The implementation level of a header (rules 10.2) as (v, cc, raw), or None when it does not read."""
+    fd = next((h for h in header if (type_of(h) or b'').upper() == b'FILE_DESCRIPTION'), None)
+    parts = None if fd is None else split_record(fd)
+    a = None if parts is None or len(parts[1]) < 2 else parts[1][1]
+    if a is None or len(a) < 2 or a[:1] != b"'" or a[-1:] != b"'":
+        return None
+    m = re.fullmatch(r'\s*([0-9]+)\s*;\s*([0-9]+)\s*', string_value(a[1:-1].decode('utf-8', 'surrogateescape')))
+    return None if m is None else (int(m.group(1)), int(m.group(2)), a)
+
+
+def with_level(header, value: bytes):
+    """The header with attribute 1 of its FILE_DESCRIPTION set to `value` (rules 8, 10.2)."""
+    out = []
+    for h in header:
+        parts = split_record(h) if (type_of(h) or b'').upper() == b'FILE_DESCRIPTION' else None
+        if parts is None or len(parts[1]) < 2:
+            out.append(h)
+            continue
+        attrs = list(parts[1])
+        attrs[1] = value
+        out.append(parts[0] + b'(' + b','.join(attrs) + b')')
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ output
@@ -2463,7 +3018,7 @@ def serialize(model, eol=None):
 # ------------------------------------------------------------------------------------------------ merge
 
 def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True, resolve_owner_history: bool = True,
-          partial: bool = False, id_floor: int = 0) -> dict:
+          partial: bool = False, id_floor: int = 0, encodings=None) -> dict:
     """Three-way merge of base, ours and theirs (rules 3-10); each is STEP text (bytes or str) or a parsed model.
     New ids are given out above id_floor (rules 4.2).
 
@@ -2474,11 +3029,30 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
     if id_floor > MAX_ID:
         raise ValueError(f'id_floor must be at most {MAX_ID}')
     t0 = time.perf_counter()
-    B, O, T = parse_input(base, 'base'), parse_input(ours, 'ours'), parse_input(theirs, 'theirs')
+    enc = encodings or {}
+    B, O, T = (parse_input(base, 'base', enc.get('base')), parse_input(ours, 'ours', enc.get('ours')),
+               parse_input(theirs, 'theirs', enc.get('theirs')))
     share_statements(O, B)
     share_statements(T, B)
     t1 = time.perf_counter()
     top_in = max(B.max_id, O.max_id, T.max_id)
+
+    def same(a, b):
+        # Values are equal when their normalized forms are (rules 1, 2.8); equal texts need no normalizing.
+        return a == b or (a is not None and b is not None and value_form(a) == value_form(b))
+
+    # The output's edition (rules 10.2): the lowest among the inputs; raw characters only in edition 3 (10.3).
+    level = None
+    for m in (B, O, T):
+        lv = level_of(m.header) or (2, 1, None)
+        if level is None or lv[:2] < level[:2]:
+            level = lv
+    edition3 = level[0] >= 4
+
+    def fixed(s):
+        return value_form(s, True, edition3)
+
+    encodings_out = {name: m.encoding or text_info('') for name, m in (('base', B), ('ours', O), ('theirs', T))}
 
     def counted(S):
         return {'entities': S.count, 'added': 0, 'changed': 0, 'deleted': 0}
@@ -2490,6 +3064,7 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
                 'stats': {'base': {'entities': B.count}, 'ours': sides['ours'], 'theirs': sides['theirs'],
                           'renumbered': 0, 'renumberedSide': None, 'merged': {'entities': 0}, 'maxId': top_in,
                           'attributeMerges': 0, 'setMerges': 0, 'conflicts': len(found), 'resolved': 0,
+                          'encodings': encodings_out, 'edition': None, 'reencoded': 0,
                           'ms': {'parse': round((t1 - t0) * 1000),
                                  'merge': round((time.perf_counter() - t1) * 1000), 'serialize': 0}}}
 
@@ -2519,7 +3094,7 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
     table = set_table(schema)
     SR, SK = (O, T) if renumber_ours else (T, O)
     conflicts, conflict_ids, resolved, conflict_records = [], set(), [], []
-    counts = {'attributeMerges': 0, 'setMerges': 0}
+    counts = {'attributeMerges': 0, 'setMerges': 0, 'reencoded': 0}
     side = {'ours': {'entities': O.count, 'added': 0, 'changed': 0, 'deleted': 0},
             'theirs': {'entities': T.count, 'added': 0, 'changed': 0, 'deleted': 0}}
 
@@ -2551,7 +3126,7 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
         def other_gid():
             # Both sides changed the record, and one of them alone gave it another GlobalId: another instance (5.2).
             return (section == 'data' and len(bs[1]) > 0 and _GLOBAL_ID.fullmatch(bs[1][0]) is not None
-                    and (os_[1][0] != bs[1][0]) != (ts[1][0] != bs[1][0]))
+                    and (not same(os_[1][0], bs[1][0])) != (not same(ts[1][0], bs[1][0])))
 
         if (bs is None or os_ is None or ts is None or bs[0] != os_[0] or bs[0] != ts[0]
                 or len(bs[1]) != len(os_[1]) or len(bs[1]) != len(ts[1]) or other_gid()):
@@ -2562,11 +3137,18 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
         conflict = False
         o_attrs = t_attrs = None
         for i, (bi, oi, ti) in enumerate(zip(battrs, os_[1], ts[1])):
-            if oi == bi or oi == ti:
+            ob, tb = same(oi, bi), same(ti, bi)
+            if ob and tb:
+                attrs[i] = bi
+                continue
+            if ob:
                 attrs[i] = ti
                 continue
-            if ti == bi:
+            if tb:
                 attrs[i] = oi
+                continue
+            if same(oi, ti):
+                attrs[i] = oi if oi == ti else fixed(oi)
                 continue
             if section == 'data' and set_merge and is_set_attribute(table, type_, i):
                 v = merge_set(bi, oi, ti)
@@ -2575,7 +3157,8 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
                     counts['setMerges'] += 1
                     continue
             if section == 'header' and type_ == b'FILE_NAME' and i == 1:
-                attrs[i] = oi if oi > ti else ti
+                fo, ft = value_form(oi), value_form(ti)
+                attrs[i] = oi if (fo, oi) > (ft, ti) else ti
                 continue
             if o_attrs is None:
                 o_attrs = os_[1] if o_raw == o else split_record(o_raw)[1]
@@ -2616,7 +3199,7 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
         k = index_of(SK, SR.ids[j])
         if k < 0:
             own_r += 1
-        elif SK.stmts[k] != SR.stmts[j]:
+        elif SK.stmts[k] != SR.stmts[j] and not same(rec_at(SK, k), rec_at(SR, j)):
             collision = True
     for j in added_k:
         if index_of(SR, SK.ids[j]) < 0:
@@ -2672,8 +3255,8 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
         b = rec_at(B, i)
         o_raw = None if o_al[i] is None else stmt_record(o_al[i])
         t_raw = None if t_al[i] is None else stmt_record(t_al[i])
-        oc = o_raw is not None and o_al[i] != b_stmts[i]
-        tc = t_raw is not None and t_al[i] != b_stmts[i]
+        oc = o_raw is not None and o_al[i] != b_stmts[i] and not same(o_raw, b)
+        tc = t_raw is not None and t_al[i] != b_stmts[i] and not same(t_raw, b)
         if o_raw is None:
             side['ours']['deleted'] += 1
         elif oc:
@@ -2706,6 +3289,8 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
                 kept += 1
                 touched.append(i)
             continue
+        if not oc and not tc:  # written in other forms only: base stays (rules 5.2)
+            continue
         touched.append(i)
         # A change made on one side only that gives the record another GlobalId, or another class without a
         # GlobalId, reads as another instance on the same id, given after a deletion: a conflict (rules 5.1).
@@ -2728,8 +3313,11 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
                 decision[i] = THEIRS
             origin[i] = 2
             continue
-        if not tc or o == t:
-            if o_new:
+        if not tc or same(o, t):
+            if tc and o != t:
+                strings[i] = fixed(o)
+                decision[i] = STRING
+            elif o_new:
                 strings[i] = o
                 decision[i] = STRING
             else:
@@ -2778,20 +3366,23 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
         return rec_at(B, i)
 
     # 3. Added records (rules 4), sorted by their output id.
-    adds = []  # (output id, store, index, rewrite)
+    adds = []  # (output id, store, index, rewrite, fixed form)
     for j in added_r:
         id_ = SR.ids[j]
-        adds.append((map_[id_] if moved(id_) else id_, SR, j, map_ is not None))
+        k = -1 if moved(id_) else index_of(SK, id_)
+        adds.append((map_[id_] if moved(id_) else id_, SR, j, map_ is not None,
+                     k >= 0 and SK.stmts[k] != SR.stmts[j]))
     for j in added_k:
         id_ = SK.ids[j]
         if moved(id_) or index_of(SR, id_) < 0:
-            adds.append((id_, SK, j, False))
+            adds.append((id_, SK, j, False, False))
         # otherwise a shared addition, written once from the renumbered side's copy
     adds.sort(key=itemgetter(0))
 
     def add_record(x):
         rec = rec_at(x[1], x[2])
-        return rewrite_refs(rec, map_)[0] if x[3] else rec
+        rec = rewrite_refs(rec, map_)[0] if x[3] else rec
+        return fixed(rec) if x[4] else rec
 
     def shared(id_):
         return not moved(id_) and index_of(O, id_) >= 0 and index_of(T, id_) >= 0
@@ -2878,14 +3469,16 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
                                           key=itemgetter('id'))
 
     # 5. Header (rules 8).
-    hb_keys, hb = keyed(B.header)
-    ho_keys, ho = keyed(O.header)
-    ht_keys, ht = keyed(T.header)
+    held = level_of(B.header) or level_of(O.header) or level_of(T.header)
+    neutral = None if held is None else held[2]
+    hb_keys, hb = keyed(B.header if neutral is None else with_level(B.header, neutral))
+    ho_keys, ho = keyed(O.header if neutral is None else with_level(O.header, neutral))
+    ht_keys, ht = keyed(T.header if neutral is None else with_level(T.header, neutral))
     header = []
     for key in hb_keys:
         b, o, t = hb[key], ho.get(key), ht.get(key)
-        oc = o is not None and o != b
-        tc = t is not None and t != b
+        oc = o is not None and not same(o, b)
+        tc = t is not None and not same(t, b)
         if o is None or t is None:
             if o is None and t is None or not (tc if o is None else oc):
                 continue
@@ -2893,16 +3486,25 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
             if partial:
                 header.append(b)
             continue
-        r = t if not oc else o if not tc or o == t else merge_attributes('header', key, b, o, t, o, t)
+        r = (b if not oc and not tc else t if not oc else o if not tc else (o if o == t else fixed(o)) if same(o, t)
+             else merge_attributes('header', key, b, o, t, o, t))
         if r is not None:
             header.append(r)
     added_keys = [k for k in ho_keys if k not in hb] + [k for k in ht_keys if k not in hb and k not in ho]
     for key in sorted(added_keys):
         o, t = ho.get(key), ht.get(key)
-        if o is not None and t is not None and o != t:
+        if o is not None and t is not None and not same(o, t):
             add_conflict(_conflict('entity', 'header', key, type_of(o), None, None, None, o, t))
             continue
-        header.append(o if o is not None else t)
+        header.append((fixed(o) if t is not None and o != t else o) if o is not None else t)
+    # The edition's needs (rules 10.2): parameters of DATA and three header records of edition 2.
+    needs = bool(B.data_params) or any((type_of(h) or b'').upper() in (b'FILE_POPULATION', b'SECTION_LANGUAGE',
+                                                                         b'SECTION_CONTEXT') for h in header)
+    if needs and level[:2] < (3, 1):
+        level = (3, 1, b"'3;1'")
+    level_text = b"'2;1'" if level[2] is None else level[2]
+    has_level = any((type_of(h) or b'').upper() == b'FILE_DESCRIPTION' for h in header)
+    out_header = with_level(header, level_text) if has_level else header
 
     # 6. Partial output: deleted entities that conflicts still refer to are restored from base (rules 9.3).
     if partial and conflicts:
@@ -2950,7 +3552,7 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
                 break
         taken = kept_at(index_of(B, best[0])) or any(x[0] == best[0] for x in adds)
         if top < max(best[1], best[0]) and not taken:
-            adds.append((best[0], best[3], best[2], False))
+            adds.append((best[0], best[3], best[2], False, False))
             adds.sort(key=itemgetter(0))
 
     conflicts.sort(key=_conflict_key)
@@ -2974,7 +3576,7 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
                     body[p] = t_al[i]
             body = list(filter(None, body))
         if adds:
-            new = [b'#%d=%s;' % (x[0], add_record(x)) if x[3] or x[0] != x[1].ids[x[2]] else x[1].stmts[x[2]]
+            new = [b'#%d=%s;' % (x[0], add_record(x)) if x[3] or x[4] or x[0] != x[1].ids[x[2]] else x[1].stmts[x[2]]
                    for x in adds]
             if adds[0][0] > B.max_id:
                 body.extend(new)
@@ -2982,7 +3584,10 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
                 ids = map(lambda s: int(s[1:s.index(b'=')]), body)
                 pairs = sorted(chain(zip(ids, body), zip(map(itemgetter(0), adds), new)), key=itemgetter(0))
                 body = list(map(itemgetter(1), pairs))
-        text = _write(header, B.data_params, B.eol, body)
+        if not edition3:
+            out_header = [escape_raw(h, counts) for h in out_header]
+            body = [s if s.isascii() else escape_raw(s, counts) for s in body]
+        text = _write(out_header, B.data_params, B.eol, body)
         if B.is_text:
             text = text.decode('utf-8', 'surrogateescape')
     t3 = time.perf_counter()
@@ -2995,6 +3600,9 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
             'renumberedSide': None if map_ is None else ('ours' if renumber_ours else 'theirs'),
             'merged': {'entities': kept + len(adds)}, 'maxId': top_id,
             'attributeMerges': counts['attributeMerges'], 'setMerges': counts['setMerges'], 'conflicts': len(conflicts), 'resolved': len(resolved),
+            'encodings': encodings_out,
+            'edition': string_value(level_text[1:-1].decode('utf-8', 'surrogateescape')) if has_level else None,
+            'reencoded': counts['reencoded'],
             'ms': {'parse': round((t1 - t0) * 1000), 'merge': round((t2 - t1) * 1000),
                    'serialize': round((t3 - t2) * 1000)},
         },

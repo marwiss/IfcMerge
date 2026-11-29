@@ -167,6 +167,18 @@ def chunked_model(x, size):
     return p.end()
 
 
+def escape_raw(text: bytes) -> bytes:
+    """Rules 10.3 for a file of edition 1 or 2, as all corpus files are: each run of raw characters in a string
+    escaped."""
+    def run(m):
+        cps = [ord(c) for c in m.group(0)]
+        if any(c > 0xffff for c in cps):
+            return '\\X4\\' + ''.join('%08X' % c for c in cps) + '\\X0\\'
+        return '\\X2\\' + ''.join('%04X' % c for c in cps) + '\\X0\\'
+    s = text.decode('utf-8')
+    return re.sub(r"'(?:[^']|'')*'", lambda m: re.sub(r'[^\x00-\x7f]+', run, m.group(0)), s).encode('utf-8')
+
+
 def run_case(folder: Path):
     read = lambda f: (folder / f).read_bytes()
     info = json.loads(read('case.json'))
@@ -234,6 +246,7 @@ def run_case(folder: Path):
         canon = M.serialize({'header': model.header, 'entities': want['entities'], 'data_params': M.parse(base).data_params,
                              'eol': eol})
         canon = canon.encode('utf-8') if isinstance(canon, str) else canon
+        canon = escape_raw(canon)
         if not want['reborn']:
             check(f'merge(base, {name}, base) = {name}', a['ok'] and a['text'] == canon, first_diff(a['text'], canon))
             check(f'merge(base, base, {name}) = {name}', b['ok'] and b['text'] == canon, first_diff(b['text'], canon))

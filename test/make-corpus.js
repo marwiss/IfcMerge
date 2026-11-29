@@ -507,13 +507,13 @@ add({
 
 add({
   name: '23-header-text-order',
-  description: 'Both sides change the FILE_NAME time stamp, to texts that differ first where ours has U+FF5E (a fullwidth tilde) and theirs has U+1F550 (a clock face, a character above U+FFFF). The greater text wins, and texts are ordered by code point, as their bytes in UTF-8 are: theirs wins. Ordered by UTF-16 code unit, as a JavaScript string compares, ours would.',
+  description: 'Both sides change the FILE_NAME time stamp, to texts that differ first where ours has U+FF5E (a fullwidth tilde) and theirs has U+1F550 (a clock face, a character above U+FFFF). The greater text wins, and texts are ordered by code point, as their bytes in UTF-8 are: theirs wins. Ordered by UTF-16 code unit, as a JavaScript string compares, ours would. The files are of edition 1 (2;1), which allows no raw characters from U+0080, so the output writes the clock face as \\X4\\0001F550\\X0\\ (rules 10.3).',
   build(base) {
     const ours = clone(base), theirs = clone(base), exp = clone(base);
     const stamp = (mark) => `FILE_NAME('model.ifc','2026-11-05T10:00:00 ${mark}',('Author'),('Organisation'),'IfcMerge corpus','IfcMerge corpus 0.1','')`;
     ours.header[1] = stamp('～');
     theirs.header[1] = stamp('\u{1F550}');
-    exp.header[1] = theirs.header[1];
+    exp.header[1] = stamp('\\X4\\0001F550\\X0\\');
     return { ours, theirs, expected: exp };
   }
 });

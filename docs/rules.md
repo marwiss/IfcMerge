@@ -23,7 +23,7 @@ own choice of details; no code was read or taken.
   `1.`, `1.0` and `1.E0` are one value, `#7` and `#007` are one value, and `'V\X\E4gg'`, `'V\X2\00E4\X0\gg'` and a
   string with the same characters written in UTF-8 or with a combining diaeresis are one value. A side **changed** a
   record or attribute when its value is not equal to base's.
-- **text order**: where texts are sorted or compared for the greater one (4.4, 5.4, 8, 9.2), they are ordered by the
+- **text order**: where texts are sorted or compared for the greater one (5.4, 8, 9.2), they are ordered by the
   Unicode code points of their normalized forms, character by character, a shorter text before a longer one that
   starts with it, and texts with equal normalized forms by their canonical texts in the same way. This is the order of
   their bytes in UTF-8. It is not the order of UTF-16 code units, in which a JavaScript string compares: the two differ

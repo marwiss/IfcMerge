@@ -24,10 +24,12 @@ UNICODE = '16.0.0'
 CANDIDATES = ['windows-1252', 'windows-1250', 'windows-1257', 'windows-1254', 'windows-1251', 'koi8-r',
               'windows-1253', 'iso-8859-2', 'iso-8859-5', 'iso-8859-7']
 OTHERS = ['iso-8859-1', 'iso-8859-4', 'iso-8859-9']
+# The other parts of ISO 8859, which only \S\ after \PC\, \PF\ or \PH\ needs (rules 2.8).
+PARTS = ['iso-8859-3', 'iso-8859-6', 'iso-8859-8']
 CODECS = {'windows-1252': 'cp1252', 'windows-1250': 'cp1250', 'windows-1257': 'cp1257', 'windows-1254': 'cp1254',
           'windows-1251': 'cp1251', 'koi8-r': 'koi8_r', 'windows-1253': 'cp1253', 'iso-8859-2': 'iso8859_2',
           'iso-8859-5': 'iso8859_5', 'iso-8859-7': 'iso8859_7', 'iso-8859-1': 'latin_1', 'iso-8859-4': 'iso8859_4',
-          'iso-8859-9': 'iso8859_9'}
+          'iso-8859-9': 'iso8859_9', 'iso-8859-3': 'iso8859_3', 'iso-8859-6': 'iso8859_6', 'iso-8859-8': 'iso8859_8'}
 # Symbols that score 0 (rules 2.7): the no-break space and these.
 COMMON = ' °±²³µ·¹¼½¾×÷§©®™€–—‘’‚“”„•…«»‹›¢£¥¦¨¯´¸¬‰¡¿ªº'
 
@@ -111,7 +113,7 @@ def chunks(s, width):
 
 
 def block(lang):
-    names = CANDIDATES + OTHERS
+    names = CANDIDATES + OTHERS + PARTS
     tables = {n: byte_table(n) for n in names}
     for n, groups in ALPHABETS.items():
         for g in groups:
