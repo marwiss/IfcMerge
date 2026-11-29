@@ -1,6 +1,6 @@
 {
   "name": "07-delete-vs-change",
-  "description": "Ours deletes wall 3 (#50-#59); theirs renames it. Deleted on one side and changed on the other is a conflict, and the changed wall still needs its placement #52 and shape #58, which ours deleted: two references to deleted entities.",
+  "description": "Ours deletes wall 3 (#50-#59); theirs renames it. Deleted on one side and changed on the other is a conflict, and the changed wall still needs its placement #52 and shape #58, which ours deleted: two references to deleted entities. The partial output has base's wall and, through its references, all of #50-#58 again, but ours' storey without it.",
   "expected": "conflict",
   "conflicts": [
     {

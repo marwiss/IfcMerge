@@ -90,7 +90,8 @@ A parse error is not a conflict: the merge does not run.
 ## 3. Matching
 
 Entity instances are matched by id only: `#n` in base, `#n` in ours and `#n` in theirs are the same instance. Neither
-the position in the file, nor the GlobalId, nor the content is used for matching. For every id, each side either has
+the position in the file, nor the GlobalId, nor the content is used for matching; ids may be far apart and in any
+order in the file (corpus case 40). For every id, each side either has
 the instance **unchanged** (same record as base), **changed** (different record), **deleted** (in base, not on the
 side) or **added** (on the side, not in base).
 
@@ -367,8 +368,10 @@ A merge with at least one conflict fails: `ok` is false and no text is produced.
 is produced anyway, with every conflict resolved to base: a conflicting attribute keeps its base value, a conflicting
 record (`entity`, `delete-modify`) is the base record, and a deleted instance is restored from base when it is the
 `ref` of a `reference-to-deleted` conflict, or is referenced from a record in conflict or from an instance restored
-this way, until nothing more is restored. The conflict list is the same with and without `partial`. Partial output is
-for inspection, not for committing.
+this way, until nothing more is restored. A `duplicate-globalid` conflict changes nothing: both records stay as merged
+(corpus case 34). The conflict list is the same with and without `partial`. Partial output is for
+inspection, not for committing; the corpus states it for every case that fails on conflicts not on the whole file
+(`partial.ifc`).
 
 ### 9.4 Resolved conflicts
 

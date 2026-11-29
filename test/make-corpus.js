@@ -1,5 +1,6 @@
-// Writes the corpus: one folder per case under corpus/, with base.ifc, ours.ifc, theirs.ifc, case.json and, for cases
-// that merge, expected.ifc. The expected results are stated by hand per case below; nothing here calls src/.
+// Writes the corpus: one folder per case under corpus/, with base.ifc, ours.ifc, theirs.ifc, case.json, for cases
+// that merge expected.ifc, and for cases that fail partial.ifc, the output with partial: true. The expected results
+// are stated by hand per case below; nothing here calls src/.
 // Run with: node test/make-corpus.js
 'use strict';
 const fs = require('fs');
@@ -202,7 +203,8 @@ add({
     const ours = clone(base), theirs = clone(base);
     setAttr(ours, 59, 2, "'Wall 3 north'");
     setAttr(theirs, 59, 2, "'Wall 3 south'");
-    return { ours, theirs, conflicts: [conflict('attribute', 59, 'IFCWALL', 2, "'Wall 3'", "'Wall 3 north'", "'Wall 3 south'")] };
+    return { ours, theirs, partial: clone(base),
+      conflicts: [conflict('attribute', 59, 'IFCWALL', 2, "'Wall 3'", "'Wall 3 north'", "'Wall 3 south'")] };
   }
 });
 
@@ -223,13 +225,14 @@ add({
 
 add({
   name: '07-delete-vs-change',
-  description: 'Ours deletes wall 3 (#50-#59); theirs renames it. Deleted on one side and changed on the other is a conflict, and the changed wall still needs its placement #52 and shape #58, which ours deleted: two references to deleted entities.',
+  description: 'Ours deletes wall 3 (#50-#59); theirs renames it. Deleted on one side and changed on the other is a conflict, and the changed wall still needs its placement #52 and shape #58, which ours deleted: two references to deleted entities. The partial output has base\'s wall and, through its references, all of #50-#58 again, but ours\' storey without it.',
   build(base) {
-    const ours = clone(base), theirs = clone(base);
+    const ours = clone(base), theirs = clone(base), part = clone(base);
     del(ours, 50, 59);
     setAttr(ours, 60, 4, '(#39,#49)');
     setAttr(theirs, 59, 2, "'Wall 3 renamed'");
-    return { ours, theirs, conflicts: [conflict('delete-modify', 59, 'IFCWALL', null, base.e.get(59), null, theirs.e.get(59)),
+    setAttr(part, 60, 4, '(#39,#49)');
+    return { ours, theirs, partial: part, conflicts: [conflict('delete-modify', 59, 'IFCWALL', null, base.e.get(59), null, theirs.e.get(59)),
       conflict('reference-to-deleted', 59, 'IFCWALL', 5, '#52', null, '#52', 52, 'ours'),
       conflict('reference-to-deleted', 59, 'IFCWALL', 6, '#58', null, '#58', 58, 'ours')] };
   }
@@ -237,7 +240,7 @@ add({
 
 add({
   name: '08-reference-to-deleted',
-  description: 'Ours deletes wall 2 (#40-#49); theirs adds a property set for it (#77-#79). The new relationship refers to a deleted entity: a conflict.',
+  description: 'Ours deletes wall 2 (#40-#49); theirs adds a property set for it (#77-#79). The new relationship refers to a deleted entity: a conflict. The partial output has theirs\' property set and the wall it refers to, #40-#49 from base.',
   build(base) {
     const ours = clone(base), theirs = clone(base);
     del(ours, 40, 49);
@@ -245,7 +248,9 @@ add({
     theirs.e.set(77, "IFCPROPERTYSINGLEVALUE('ThermalTransmittance',$,IFCTHERMALTRANSMITTANCEMEASURE(0.18),$)");
     theirs.e.set(78, `IFCPROPERTYSET('${guid(26)}',#5,'Pset_WallCommon',$,(#77))`);
     theirs.e.set(79, `IFCRELDEFINESBYPROPERTIES('${guid(27)}',#5,$,$,(#49),#78)`);
-    return { ours, theirs, conflicts: [conflict('reference-to-deleted', 79, 'IFCRELDEFINESBYPROPERTIES', 4, null, null, '(#49)', 49, 'ours')] };
+    const part = clone(theirs);
+    setAttr(part, 60, 4, '(#39,#59)');
+    return { ours, theirs, partial: part, conflicts: [conflict('reference-to-deleted', 79, 'IFCRELDEFINESBYPROPERTIES', 4, null, null, '(#49)', 49, 'ours')] };
   }
 });
 
@@ -365,7 +370,8 @@ add({
     const ours = clone(base), theirs = clone(base);
     ours.e.set(59, base.e.get(59).replace('IFCWALL(', 'IFCWALLSTANDARDCASE('));
     setAttr(theirs, 59, 2, "'Wall 3b'");
-    return { ours, theirs, conflicts: [conflict('entity', 59, 'IFCWALL', null, base.e.get(59), ours.e.get(59), theirs.e.get(59))] };
+    return { ours, theirs, partial: clone(base),
+      conflicts: [conflict('entity', 59, 'IFCWALL', null, base.e.get(59), ours.e.get(59), theirs.e.get(59))] };
   }
 });
 
@@ -376,7 +382,7 @@ add({
     const ours = clone(base), theirs = clone(base);
     setAttr(ours, 33, 0, '(2000.,150.)');
     setAttr(theirs, 33, 0, '(2100.,100.)');
-    return { ours, theirs, conflicts: [conflict('attribute', 33, 'IFCCARTESIANPOINT', 0, '(2000.,100.)', '(2000.,150.)', '(2100.,100.)')] };
+    return { ours, theirs, partial: clone(base), conflicts: [conflict('attribute', 33, 'IFCCARTESIANPOINT', 0, '(2000.,100.)', '(2000.,150.)', '(2100.,100.)')] };
   }
 });
 
@@ -420,7 +426,13 @@ add({
     theirs.e.set(77, 'IFCCARTESIANPOINT((500.,3000.,0.))');
     theirs.e.set(78, 'IFCAXIS2PLACEMENT3D(#77,#12,#13)');
     setAttr(theirs, 42, 1, '#78');
-    return { ours, theirs, conflicts: [conflict('attribute', 42, 'IFCLOCALPLACEMENT', 1, '#41', '#78', '#78')] };
+    // Partial: #42 keeps base's axis placement, and both sides' new ones stay in the file unused.
+    const part = clone(base);
+    part.e.set(77, theirs.e.get(77));
+    part.e.set(78, theirs.e.get(78));
+    part.e.set(79, ours.e.get(77));
+    part.e.set(80, 'IFCAXIS2PLACEMENT3D(#79,#12,#13)');
+    return { ours, theirs, partial: part, conflicts: [conflict('attribute', 42, 'IFCLOCALPLACEMENT', 1, '#41', '#78', '#78')] };
   }
 });
 
@@ -512,7 +524,8 @@ add({
     theirs.e.set(77, "IFCPROPERTYSINGLEVALUE('Status',$,IFCLABEL('Existing'),$)");
     theirs.e.set(78, `IFCPROPERTYSET('${guid(36)}',#5,'Pset_Status',$,(#77))`);
     theirs.e.set(79, `IFCRELDEFINESBYPROPERTIES('${guid(37)}',#5,$,$,(#59),#78)`);
-    return { ours, theirs, conflicts: [conflict('entity', 59, 'IFCWALL', null, base.e.get(59), ours.e.get(59), theirs.e.get(59))] };
+    return { ours, theirs, partial: clone(theirs),
+      conflicts: [conflict('entity', 59, 'IFCWALL', null, base.e.get(59), ours.e.get(59), theirs.e.get(59))] };
   }
 });
 
@@ -523,7 +536,8 @@ add({
     const ours = clone(base), theirs = clone(base);
     ours.e.set(33, 'IFCDIRECTION((1.,0.))');
     setAttr(theirs, 39, 2, "'Wall 1b'");
-    return { ours, theirs, conflicts: [conflict('entity', 33, 'IFCCARTESIANPOINT', null, base.e.get(33), ours.e.get(33), theirs.e.get(33))] };
+    return { ours, theirs, partial: clone(theirs),
+      conflicts: [conflict('entity', 33, 'IFCCARTESIANPOINT', null, base.e.get(33), ours.e.get(33), theirs.e.get(33))] };
   }
 });
 
@@ -573,7 +587,8 @@ add({
   description: 'Base has a rational B-spline curve as a complex record (#80). Ours changes its weights, theirs its knots. A complex record is one value and is never merged attribute by attribute, so this is a conflict on the entity.',
   build() {
     const base = splineBase('1.,0.5,1.', '0.,1.'), ours = splineBase('1.,0.7,1.', '0.,1.'), theirs = splineBase('1.,0.5,1.', '0.,2.');
-    return { base, ours, theirs, conflicts: [conflict('entity', 80, null, null, base.e.get(80), ours.e.get(80), theirs.e.get(80))] };
+    return { base, ours, theirs, partial: clone(base),
+      conflicts: [conflict('entity', 80, null, null, base.e.get(80), ours.e.get(80), theirs.e.get(80))] };
   }
 });
 
@@ -647,7 +662,8 @@ add({
     const ours = clone(base), theirs = clone(base);
     setAttr(ours, 49, 0, `'${guid(44)}'`);
     setAttr(theirs, 39, 2, "'Wall 1b'");
-    return { ours, theirs, conflicts: [conflict('entity', 49, 'IFCWALL', null, base.e.get(49), ours.e.get(49), theirs.e.get(49))] };
+    return { ours, theirs, partial: clone(theirs),
+      conflicts: [conflict('entity', 49, 'IFCWALL', null, base.e.get(49), ours.e.get(49), theirs.e.get(49))] };
   }
 });
 
@@ -661,7 +677,13 @@ add({
     setAttr(ours, 60, 4, '(#39,#49,#59,#86)');
     wall(theirs.e, 90, 20, 'Wall 4', 4000, 0);
     setAttr(theirs, 60, 4, '(#39,#49,#59,#99)');
-    return { ours, theirs, conflicts: [conflict('duplicate-globalid', 99, null, 0, null, ours.e.get(86), theirs.e.get(99), 86)] };
+    // Partial: neither wall has a base to go back to, so both stay, as merged.
+    const part = clone(base);
+    wall(part.e, 90, 20, 'Wall 4', 4000, 0);
+    wall(part.e, 100, 20, 'Wall 4', 0, 9000);
+    setAttr(part, 60, 4, '(#109,#39,#49,#59,#99)');
+    return { ours, theirs, partial: part,
+      conflicts: [conflict('duplicate-globalid', 99, null, 0, null, ours.e.get(86), theirs.e.get(99), 86)] };
   }
 });
 
@@ -687,7 +709,7 @@ add({
   name: '36-nests-ifc4',
   description: 'The changes of case 35 in IFC4, where IfcRelNests.RelatedObjects is a LIST: its order means something, so the two changes conflict.',
   build() {
-    return { base: nestBase('IFC4'), ours: nested('IFC4', '(#49,#59)'), theirs: nested('IFC4', '(#49,#62)'),
+    return { base: nestBase('IFC4'), ours: nested('IFC4', '(#49,#59)'), theirs: nested('IFC4', '(#49,#62)'), partial: nestBase('IFC4'),
       conflicts: [conflict('attribute', 77, 'IFCRELNESTS', 5, '(#49)', '(#49,#59)', '(#49,#62)')] };
   }
 });
@@ -721,7 +743,10 @@ add({
     setAttr(ours, 37, 3, '(#36,#77)');
     theirs.e.set(77, 'IFCEXTRUDEDAREASOLID(#35,#14,#12,800.)');
     setAttr(theirs, 37, 3, '(#36,#77)');
-    return { ours, theirs, conflicts: [conflict('attribute', 37, 'IFCSHAPEREPRESENTATION', 3, '(#36)', '(#36,#77)', '(#36,#77)')] };
+    const part = clone(base);
+    part.e.set(77, theirs.e.get(77));
+    part.e.set(78, ours.e.get(77));
+    return { ours, theirs, partial: part, conflicts: [conflict('attribute', 37, 'IFCSHAPEREPRESENTATION', 3, '(#36)', '(#36,#77)', '(#36,#77)')] };
   }
 });
 
@@ -732,9 +757,31 @@ add({
     const ours = clone(base), theirs = clone(base);
     ours.header[0] = "FILE_DESCRIPTION(('ViewDefinition [ReferenceView]'),'2;1')";
     theirs.header[0] = "FILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1')";
-    return { ours, theirs, conflicts: [conflict('attribute', 'FILE_DESCRIPTION', 'FILE_DESCRIPTION', 0,
+    return { ours, theirs, partial: clone(base), conflicts: [conflict('attribute', 'FILE_DESCRIPTION', 'FILE_DESCRIPTION', 0,
       "('ViewDefinition [DesignTransferView]')", "('ViewDefinition [ReferenceView]')", "('ViewDefinition [CoordinationView]')",
       null, null, 'header')] };
+  }
+});
+
+add({
+  name: '40-sparse-ids',
+  renumbered: pairs(3000010, 3000012, 3000013),
+  description: 'Base has a fourth wall at #3000000-#3000009, far above its other ids, as from an application that numbers its own instances from 3000000, and every file writes those ids first. Ours renames wall 4 and adds a property set for it, theirs renames wall 1 and adds one for it, both at #3000010-#3000012. Ours is renumbered to #3000013-#3000015, above the largest id of base and theirs. Ids far apart and out of order are matched like any others, and the output is in ascending order.',
+  build(base) {
+    wall(base.e, 3000000, 46, 'Wall 4', 0, 9000);
+    setAttr(base, 60, 4, '(#39,#49,#59,#3000009)');
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    setAttr(ours, 3000009, 2, "'Wall 4b'");
+    pset(ours.e, 3000010, 47, 3000009, 'Ours');
+    setAttr(theirs, 39, 2, "'Wall 1b'");
+    pset(theirs.e, 3000010, 49, 39, 'Theirs');
+    setAttr(exp, 3000009, 2, "'Wall 4b'");
+    setAttr(exp, 39, 2, "'Wall 1b'");
+    pset(exp.e, 3000010, 49, 39, 'Theirs');
+    pset(exp.e, 3000013, 47, 3000009, 'Ours');
+    // The high ids are the last lines of the canonical text; each input writes them first.
+    const highFirst = (m) => text(m).replace(/(DATA;\n)([\s\S]*?\n)(#3000000=[\s\S]*?\n)(ENDSEC;)/, '$1$3$2$4');
+    return { base, ours, theirs, expected: exp, baseText: highFirst(base), oursText: highFirst(ours), theirsText: highFirst(theirs) };
   }
 });
 
@@ -761,7 +808,8 @@ const IFCMERGE = {
 // Cases without a reference result from ifcmerge, and why.
 const NO_REFERENCE = {
   '22-id-floor': 'ifcmerge has no id floor, so it cannot be run on this case as it is meant.',
-  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.'
+  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.',
+  '40-sparse-ids': 'Added after the last reference run; ifcmerge has not been run on it yet.'
 };
 
 fs.mkdirSync(OUT, { recursive: true });
@@ -783,5 +831,11 @@ for (const c of cases) {
   const expPath = path.join(dir, 'expected.ifc');
   if (merged) fs.writeFileSync(expPath, text(r.expected));
   else if (fs.existsSync(expPath)) fs.unlinkSync(expPath);
+  // Every case that fails on conflicts not on the whole file states its partial output (rules 9.3).
+  const whole = !merged && r.conflicts.some((k) => k.kind === 'file');
+  if (!merged && !whole && !r.partial) throw new Error(c.name + ': no partial output stated');
+  const partPath = path.join(dir, 'partial.ifc');
+  if (r.partial) fs.writeFileSync(partPath, text(r.partial));
+  else if (fs.existsSync(partPath)) fs.unlinkSync(partPath);
 }
 console.log('wrote ' + cases.length + ' cases to ' + OUT);

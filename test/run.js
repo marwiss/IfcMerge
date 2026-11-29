@@ -133,6 +133,9 @@ function runCase(dir) {
       const missing = missingBaseRefs(p.text, M.parse(base));
       check('partial: no reference to a deleted entity', missing.length === 0, missing.join(','));
     }
+    const stated = fs.existsSync(path.join(dir, 'partial.ifc')) ? read('partial.ifc') : null;
+    check(whole ? 'no partial.ifc for a conflict on the file' : 'partial: equals partial.ifc', whole ? stated === null
+      : stated !== null && p.text === stated, stated === null ? 'partial.ifc missing' : firstDiff(p.text, stated));
   }
 
   // The renumbering, and the largest id: of the three files and of the new ids.

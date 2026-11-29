@@ -1,6 +1,6 @@
 {
   "name": "08-reference-to-deleted",
-  "description": "Ours deletes wall 2 (#40-#49); theirs adds a property set for it (#77-#79). The new relationship refers to a deleted entity: a conflict.",
+  "description": "Ours deletes wall 2 (#40-#49); theirs adds a property set for it (#77-#79). The new relationship refers to a deleted entity: a conflict. The partial output has theirs' property set and the wall it refers to, #40-#49 from base.",
   "expected": "conflict",
   "conflicts": [
     {

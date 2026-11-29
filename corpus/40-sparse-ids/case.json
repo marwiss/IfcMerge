@@ -1,0 +1,24 @@
+{
+  "name": "40-sparse-ids",
+  "description": "Base has a fourth wall at #3000000-#3000009, far above its other ids, as from an application that numbers its own instances from 3000000, and every file writes those ids first. Ours renames wall 4 and adds a property set for it, theirs renames wall 1 and adds one for it, both at #3000010-#3000012. Ours is renumbered to #3000013-#3000015, above the largest id of base and theirs. Ids far apart and out of order are matched like any others, and the output is in ascending order.",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [
+    [
+      3000010,
+      3000013
+    ],
+    [
+      3000011,
+      3000014
+    ],
+    [
+      3000012,
+      3000015
+    ]
+  ],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "Added after the last reference run; ifcmerge has not been run on it yet."
+  }
+}

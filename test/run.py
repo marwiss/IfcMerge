@@ -188,6 +188,12 @@ def run_case(folder: Path):
         if isinstance(p['text'], bytes):
             missing = missing_base_refs(p['text'], M.parse(base))
             check('partial: no reference to a deleted entity', not missing, missing)
+        stated = read('partial.ifc') if (folder / 'partial.ifc').exists() else None
+        if whole:
+            check('no partial.ifc for a conflict on the file', stated is None)
+        else:
+            check('partial: equals partial.ifc', stated is not None and p['text'] == stated,
+                  'partial.ifc missing' if stated is None else first_diff(p['text'], stated))
 
     # The renumbering, and the largest id: of the three files and of the new ids.
     check('renumbered as in case.json', dumps(r['renumbered']) == dumps(info['renumbered']), dumps(r['renumbered']))
@@ -287,6 +293,13 @@ def run_case(folder: Path):
         check('command line: report', rep.get('ok') == r['ok'] and dumps(rep.get('conflicts')) == dumps(r['conflicts'])
               and dumps(rep.get('resolved')) == dumps(r['resolved'])
               and dumps(rep.get('renumbered')) == dumps(r['renumbered']), dumps(rep)[:300])
+        # With --partial, a case that fails on conflicts not on the file writes its partial output.
+        if not r['ok']:
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                code = cli(args + ['--partial'])
+            want = (folder / 'partial.ifc').read_bytes() if (folder / 'partial.ifc').exists() else None
+            check('command line: --partial', code == 1 and (out.read_bytes() == want if want is not None
+                                                            else not out.exists()), f'exit {code}')
     print('  ok' if failures == before else '  FAILED')
 
 
