@@ -2297,19 +2297,22 @@
 
     // A GlobalId that a record from one side and a record from the other side both have in the result (rules 9.6).
     // Records that both files have, or that a side's file already held twice, are left alone: they were not made
-    // by the merge.
+    // by the merge. So is a changed record that had the GlobalId in base: the other side kept it, so that side's
+    // file held both records.
     const bySide = [new Map(), new Map()];
-    const note = (n, id, rec) => {
-      const g = gidOf(rec);
-      if (g === null) return;
+    const note = (n, id, rec, g) => {
       const list = bySide[n].get(g);
       if (list === undefined) bySide[n].set(g, [[id, rec]]); else list.push([id, rec]);
     };
-    for (const [i, n] of origin) { const id = SB.ids[i]; note(n - 1, id, n === 1 ? oRec(id) : tRec(id)); }
+    for (const [i, n] of origin) {
+      const id = SB.ids[i], rec = n === 1 ? oRec(id) : tRec(id), g = gidOf(rec);
+      if (g !== null && g !== gidOf(recAt(SB, i))) note(n - 1, id, rec, g);
+    }
     for (const x of adds) {
       const orig = x.store.ids[x.j];
       if (x.store === SR && !moved(orig) && indexOf(SK, orig) >= 0) continue; // shared: in both files
-      note(x.store === SO ? 0 : 1, orig, recAt(x.store, x.j));
+      const rec = recAt(x.store, x.j), g = gidOf(rec);
+      if (g !== null) note(x.store === SO ? 0 : 1, orig, rec, g);
     }
     const twins = [];
     for (const [g, os] of bySide[0]) {

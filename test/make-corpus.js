@@ -786,6 +786,22 @@ add({
   }
 });
 
+add({
+  name: '41-duplicate-globalid-in-base',
+  description: 'Base already holds two walls with one GlobalId: wall 2 (#49) and a copy of it (#77-#86), as from a library that repeats its GlobalIds. Ours renames wall 2; theirs renames the copy and adds another copy (#87-#96) with the same GlobalId. Each pair of records with that GlobalId was already in an input (base, or the file of the side that kept wall 2), so the merge made no duplicate, and both changes and the addition merge (rules 9.6).',
+  build(base) {
+    wall(base.e, 77, 9, 'Wall 2 copy', 0, 9000);
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    setAttr(ours, 49, 2, "'Wall 2b'");
+    setAttr(theirs, 86, 2, "'Wall 2 copy b'");
+    wall(theirs.e, 87, 9, 'Wall 2 copy 2', 4000, 9000);
+    setAttr(exp, 49, 2, "'Wall 2b'");
+    setAttr(exp, 86, 2, "'Wall 2 copy b'");
+    wall(exp.e, 87, 9, 'Wall 2 copy 2', 4000, 9000);
+    return { base, ours, theirs, expected: exp };
+  }
+});
+
 // What ifcmerge does with each case, as its reference results show (corpus/README.md), and why we differ where we do.
 const IFCMERGE = {
   '09-renumber-references': 'ifcmerge also rewrites #77 inside a string (\'Next to #77\' becomes \'Next to #86\'). Strings are data and are never rewritten (rules 4.3).',
@@ -809,7 +825,8 @@ const IFCMERGE = {
 // Cases without a reference result from ifcmerge, and why.
 const NO_REFERENCE = {
   '22-id-floor': 'ifcmerge has no id floor, so it cannot be run on this case as it is meant.',
-  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.'
+  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.',
+  '41-duplicate-globalid-in-base': 'Not yet run with ifcmerge.'
 };
 
 fs.mkdirSync(OUT, { recursive: true });

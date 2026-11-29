@@ -1,0 +1,11 @@
+{
+  "name": "41-duplicate-globalid-in-base",
+  "description": "Base already holds two walls with one GlobalId: wall 2 (#49) and a copy of it (#77-#86), as from a library that repeats its GlobalIds. Ours renames wall 2; theirs renames the copy and adds another copy (#87-#96) with the same GlobalId. Each pair of records with that GlobalId was already in an input (base, or the file of the side that kept wall 2), so the merge made no duplicate, and both changes and the addition merge (rules 9.6).",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "Not yet run with ifcmerge."
+  }
+}

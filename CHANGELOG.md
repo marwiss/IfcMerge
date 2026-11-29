@@ -7,7 +7,11 @@ can be kept without comparing files. The same text goes into the notes of the ta
 
 ## Unreleased
 
-- `src/ifcmerge.js`: unchanged since 0.3.0.
+- `src/ifcmerge.js`: changed since 0.3.0 (the SHA-256 is given at the tag).
+- Fix (both versions, `docs/rules.md` 9.6): a record that one side changed and that already had its GlobalId in base
+  no longer takes part in a `duplicate-globalid` conflict. The other side's file held both records, so the merge made
+  no duplicate. Before, two records that shared a GlobalId in base, each changed by one side, were a conflict. The
+  form of the result is unchanged. The corpus has case 41.
 - Tests: tools for timing merge tools as programs (`test/merge-files.js`, `test/bench-inputs.js`,
   `test/bench-cli.py`).
 

@@ -2396,22 +2396,23 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
 
     # A GlobalId that a record from one side and a record from the other side both have in the result (rules 9.6).
     # Records that both files have, or that a side's file already held twice, are left alone: they were not made by
-    # the merge.
+    # the merge. So is a changed record that had the GlobalId in base: the other side kept it, so that side's file
+    # held both records.
     by_side = ({}, {})
-
-    def note(n, id_, rec):
-        g = gid_of(rec)
-        if g is not None:
-            by_side[n].setdefault(g, []).append((id_, rec))
-
     for i, n in origin.items():
         id_ = B.ids[i]
-        note(n - 1, id_, o_rec(id_) if n == 1 else t_rec(id_))
+        rec = o_rec(id_) if n == 1 else t_rec(id_)
+        g = gid_of(rec)
+        if g is not None and g != gid_of(rec_at(B, i)):
+            by_side[n - 1].setdefault(g, []).append((id_, rec))
     for x in adds:
         orig = x[1].ids[x[2]]
         if x[1] is SR and not moved(orig) and index_of(SK, orig) >= 0:
             continue  # shared: in both files
-        note(0 if x[1] is O else 1, orig, rec_at(x[1], x[2]))
+        rec = rec_at(x[1], x[2])
+        g = gid_of(rec)
+        if g is not None:
+            by_side[0 if x[1] is O else 1].setdefault(g, []).append((orig, rec))
     twins = []
     for g, os_list in by_side[0].items():
         for oid, orec in os_list:

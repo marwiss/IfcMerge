@@ -346,7 +346,7 @@ What each side did follows from the kind:
 | `entity` | Both changed the record, in ways that cannot be merged attribute by attribute: another type, another number of attributes, a complex record, or another GlobalId on one side. Or one side alone made it another instance on the same id (5.1); the other side's value is base's record. In the header with `base` `null`: both added a record under the same key, with different contents. |
 | `delete-modify` | The side in `deletedBy` deleted the instance, and its value is `null`; the other side changed it. |
 | `reference-to-deleted` | The side in `deletedBy` deleted instance `ref`, or both did. The sides whose value is not `null` have the instance that refers to it: added by them where `base` is `null`, otherwise kept or changed. |
-| `duplicate-globalid` | Each side added or changed a record, and the two would have the same GlobalId in the result (9.6). |
+| `duplicate-globalid` | Each side added or changed a record, and the two would have the same GlobalId in the result, which no input held on both (9.6). |
 | `file` | The side whose value is not `null` is no edit in place of base: its value is `schema` or `rewritten` (9.5). |
 
 The names come from the same EXPRESS schemas and the same generator as the set tables of 5.4, counted the same way,
@@ -399,7 +399,10 @@ changed and a record that theirs alone added or changed would both be in the res
 conflict of kind `duplicate-globalid` (corpus case 34): `id` and `ref` are the larger and the smaller of the two ids as
 written in their own files, `attribute` is 0, `entity`, `attributeName` and `base` are `null`, and `ours` and `theirs` are the two
 records. Records that both files hold, records merged from both sides, and two records from the same side are left
-alone: such a duplicate was already in an input, not made by the merge.
+alone: such a duplicate was already in an input, not made by the merge. So is a record that a side changed and that
+began with the same GlobalId in base: the other side kept that record, so its own file already held both (corpus case
+41). A changed record keeps base's GlobalId (5.1), so of the changed records only one that had none in base can take
+part in this conflict.
 
 ## 10. Output
 
