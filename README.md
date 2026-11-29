@@ -14,7 +14,7 @@ merged this way.
 **Status: trial.** This repository tests whether the method works as our own, small, dependency-free code. There are
 two versions with the same behaviour, JavaScript for the browser and Python for a server, written from the same rules
 and checked against the same corpus and against each other. The corpus has been run through ifcmerge as a black box:
-of the 37 cases it has been run on, 20 agree with it and 17 differ on purpose, each with its reason.
+of the 38 cases it has been run on, 21 agree with it and 17 differ on purpose, each with its reason.
 
 ## Contents
 

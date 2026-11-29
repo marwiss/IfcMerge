@@ -437,7 +437,7 @@ not, the rule here is kept as a deliberate difference. `test/run.js` checks ever
 
 | | question | what ifcmerge does | decision |
 | --- | --- | --- | --- |
-| 1 | Renumbering (4.2; cases 01, 02, 09, 18, 19) | Renumbers ours' additions whenever both sides added, also without a collision, from `M+1` upwards. | **Followed.** Shared identical additions are the exception (8). |
+| 1 | Renumbering (4.2; cases 01, 02, 09, 18, 19, 40) | Renumbers ours' additions whenever both sides added, also without a collision, from `M+1` upwards. | **Followed.** Shared identical additions are the exception (8). |
 | 2 | Set attributes and their order (5.4; cases 01, 09, 17, 35 to 38) | Merges member lists as sets and writes them sorted as text, for containment and property sets; fails on the members of IfcRelNests in IFC2X3 and of a physical complex quantity. | **Followed**: sorted as text; containment, property sets and the lists that stay values (36, 38) agree. **Kept** where the schema makes the attribute a membership set (35, 37). |
 | 3 | Header (8; cases 11, 23, 39) | Writes base's header; both sides' header changes are dropped, also two different changes to one attribute. | **Kept**: merged attribute by attribute, and two different changes to one attribute are a conflict. Dropping them would lose a schema or view definition change made on one side without a word. |
 | 4 | Automatic resolution (5.5; cases 18, 19) | Resolves owner history to the side that keeps its ids; fails on the placement change in case 18. | **Followed for owner history**, with the switch `resolveOwnerHistory`; placements always fail. |

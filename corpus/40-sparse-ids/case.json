@@ -18,7 +18,6 @@
     ]
   ],
   "ifcmerge": {
-    "agrees": null,
-    "reason": "Added after the last reference run; ifcmerge has not been run on it yet."
+    "agrees": true
   }
 }
