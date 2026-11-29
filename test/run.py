@@ -5,6 +5,7 @@
 # One check of test/run.js has no counterpart: the output as chunks, an option the Python version does not have. Three
 # checks are added at the end of each case: bytes in give bytes out, text in gives the same file as text, and the
 # command line gives the same result as the library.
+import hashlib
 import io
 import json
 import re
@@ -465,6 +466,15 @@ def package_checks():
     check('same version in JavaScript and Python', js is not None and js.group(1) == M.__version__,
           js.group(1) if js else 'no VERSION in src/ifcmerge.js')
     check('python/LICENSE is LICENSE', (ROOT / 'python' / 'LICENSE').read_bytes() == (ROOT / 'LICENSE').read_bytes())
+    # CHANGELOG.md: the version has a section, and "unchanged since X" holds the script's SHA-256 at X.
+    log = (ROOT / 'CHANGELOG.md').read_text('utf-8')
+    check('CHANGELOG.md has the version', f'\n## {M.__version__} (' in log, M.__version__)
+    since = re.search(r'\n## Unreleased\n[\s\S]*?`src/ifcmerge\.js`: unchanged since ([^.\s]+(?:\.[0-9]+)*)\.', log)
+    if since:
+        at = re.search(r'\n## ' + re.escape(since.group(1)) + r' \([^)]*\)\n[\s\S]*?SHA-256 `([0-9a-f]{64})`', log)
+        sha = hashlib.sha256((ROOT / 'src' / 'ifcmerge.js').read_bytes()).hexdigest()
+        check('src/ifcmerge.js unchanged as CHANGELOG.md says', at is not None and at.group(1) == sha,
+              f'{since.group(1)}: {at.group(1) if at else "no SHA-256"} vs {sha}')
     print('  ok')
 
 

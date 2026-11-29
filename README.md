@@ -25,6 +25,7 @@ of the 38 cases it has been run on, 21 agree with it and 17 differ on purpose, e
 | `python/` | the Python version: the package `ifcmerge_py` (Python 3.10 or later, standard library only) with `parse`, `create_parser`, `merge` and `serialize`, and a command line |
 | `corpus/` | 40 cases with `base.ifc`, `ours.ifc`, `theirs.ifc`, `case.json`, the expected result (`expected.ifc`, or `partial.ifc` for the partial output of a case that fails) and ifcmerge's reference result; see `corpus/README.md` |
 | `test/` | the test runners, the cross-check of the two versions, the corpus generator and the timing scripts |
+| `CHANGELOG.md` | each release: whether `src/ifcmerge.js` changed since the previous tag, its SHA-256 and what changed for a caller |
 | `LICENSE` | the GNU Affero General Public License v3.0; `python/LICENSE` is the same text for the package |
 | `tools/schema_tables.py` | writes the tables of set attributes and attribute names into both versions from buildingSMART's EXPRESS schemas, which are not in this repository (`docs/rules.md` 5.4, 9.1) |
 
