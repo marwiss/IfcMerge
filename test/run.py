@@ -195,8 +195,12 @@ def run_case(folder: Path):
             check('partial: equals partial.ifc', stated is not None and p['text'] == stated,
                   'partial.ifc missing' if stated is None else first_diff(p['text'], stated))
 
-    # The renumbering, and the largest id: of the three files and of the new ids.
+    check('resolved as in case.json', dumps(r['resolved']) == dumps(info.get('resolved', [])), dumps(r['resolved']))
+
+    # The renumbering and its side, and the largest id: of the three files and of the new ids.
     check('renumbered as in case.json', dumps(r['renumbered']) == dumps(info['renumbered']), dumps(r['renumbered']))
+    side = None if not info['renumbered'] else 'theirs' if (info.get('options') or {}).get('renumber') == 'theirs' else 'ours'
+    check('stats.renumberedSide', r['stats']['renumberedSide'] == side, r['stats']['renumberedSide'])
     top = max([M.parse(x).max_id for x in (base, ours, theirs)] + [p[1] for p in r['renumbered']])
     check('stats.maxId', r['stats']['maxId'] == top and r['stats']['renumbered'] == len(r['renumbered']),
           r['stats']['maxId'])

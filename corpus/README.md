@@ -7,7 +7,7 @@ One folder per case, from simple to hard. Every folder holds:
 | `base.ifc` | the common ancestor |
 | `ours.ifc` | one descendant (git: the checked-out branch; ifcmerge: "local") |
 | `theirs.ifc` | the other descendant (git: the branch merged in; ifcmerge: "remote") |
-| `case.json` | `name`, `description`, `expected` (`merged` or `conflict`), `conflicts` (the expected list, see `docs/rules.md` 9.1), `renumbered` (the expected pairs of old and new id, see 4.2 and 13), `ifcmerge` (`agrees`: true, false or null without a reference, with the `reason` for false and null), and optionally `options` for `IfcMerge.merge` |
+| `case.json` | `name`, `description`, `expected` (`merged` or `conflict`), `conflicts` (the expected list, see `docs/rules.md` 9.1), `resolved` (the expected resolved conflicts, see 9.4; left out when there are none), `renumbered` (the expected pairs of old and new id, see 4.2 and 13), `ifcmerge` (`agrees`: true, false or null without a reference, with the `reason` for false and null), and optionally `options` for `IfcMerge.merge` |
 | `expected.ifc` | our expected result, only where the case merges, in the canonical output form of `docs/rules.md` 10 |
 | `partial.ifc` | our expected output with `partial: true` (`docs/rules.md` 9.3), only where the case fails on conflicts that are not on the whole file |
 | `reference.ifc` or `reference.txt` | ifcmerge's result, see below |

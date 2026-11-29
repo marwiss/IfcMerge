@@ -453,7 +453,8 @@ add({
     setAttr(exp, 49, 1, '#77');
     setAttr(exp, 49, 2, "'Wall 2 (ours)'");
     setAttr(exp, 49, 3, "'Checked'");
-    return { ours, theirs, expected: exp };
+    return { ours, theirs, expected: exp,
+      resolved: [{ ...conflict('owner-history', 49, 'IFCWALL', 1, '#5', '#77', '#77'), chosen: 'theirs' }] };
   }
 });
 
@@ -824,7 +825,9 @@ for (const c of cases) {
   const ifcmerge = NO_REFERENCE[c.name] ? { agrees: null, reason: NO_REFERENCE[c.name] }
     : IFCMERGE[c.name] ? { agrees: false, reason: IFCMERGE[c.name] } : { agrees: true };
   const info = { name: c.name, description: c.description, expected: merged ? 'merged' : 'conflict',
-    conflicts: merged ? [] : r.conflicts, renumbered: c.renumbered || [], ifcmerge };
+    conflicts: merged ? [] : r.conflicts };
+  if (r.resolved) info.resolved = r.resolved;
+  Object.assign(info, { renumbered: c.renumbered || [], ifcmerge });
   if (c.options) info.options = c.options;
   fs.writeFileSync(path.join(dir, 'case.json'), JSON.stringify(info, null, 2) + '\n');
   const expPath = path.join(dir, 'expected.ifc');

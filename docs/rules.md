@@ -376,7 +376,7 @@ inspection, not for committing; the corpus states it for every case that fails o
 ### 9.4 Resolved conflicts
 
 Conflicts that 5.5 resolves are not failures. They are listed in `resolved`, in the order of 9.2, with the fields of
-9.1 (`kind` is `owner-history`) and one more, `chosen`: `"ours"` or `"theirs"`.
+9.1 (`kind` is `owner-history`) and one more, `chosen`: `"ours"` or `"theirs"` (corpus case 19).
 
 ### 9.5 Conflicts on the whole file
 
@@ -467,8 +467,9 @@ compares conflicts.
   `"theirs"`), `setMerge` (default true), `resolveOwnerHistory` (default true), `partial` (default false), `idFloor`
   (default 0, see 4.2), `chunks` (default false: when true, the output comes as `chunks`, an array of strings to write
   in turn or to pass to a Blob, and `text` is null).
-- `renumbered` is the renumbering of 4.2 as pairs `[old id, new id]`, in ascending order, and empty when no id
-  changed; `stats.renumberedSide` names the side. `stats.maxId` is the largest id in the three files and among the new
+- `renumbered` is the renumbering of 4.2 as pairs `[old id, new id]`, one for every addition of the renumbered side,
+  in ascending order, also where the new id happens to be the old one (corpus case 29), and empty when nothing is
+  renumbered; `stats.renumberedSide` names the side, and is `null` when nothing is renumbered. `stats.maxId` is the largest id in the three files and among the new
   ids: the id floor to give the next merge of the same file.
 - `IfcMerge.serialize(model, {chunks})` writes a model as in 10, as one string or as chunks.
 

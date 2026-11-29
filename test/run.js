@@ -138,8 +138,12 @@ function runCase(dir) {
       : stated !== null && p.text === stated, stated === null ? 'partial.ifc missing' : firstDiff(p.text, stated));
   }
 
-  // The renumbering, and the largest id: of the three files and of the new ids.
+  check('resolved as in case.json', json(r.resolved) === json(info.resolved || []), json(r.resolved));
+
+  // The renumbering and its side, and the largest id: of the three files and of the new ids.
   check('renumbered as in case.json', json(r.renumbered) === json(info.renumbered), json(r.renumbered));
+  const side = info.renumbered.length === 0 ? null : info.options && info.options.renumber === 'theirs' ? 'theirs' : 'ours';
+  check('stats.renumberedSide', r.stats.renumberedSide === side, String(r.stats.renumberedSide));
   const top = Math.max(M.parse(base).maxId, M.parse(ours).maxId, M.parse(theirs).maxId, ...r.renumbered.map((p) => p[1]));
   check('stats.maxId', r.stats.maxId === top && r.stats.renumbered === r.renumbered.length, String(r.stats.maxId));
 
