@@ -18,11 +18,14 @@ own choice of details; no code was read or taken.
 - **record**: the text of an entity instance after `#id=` and before the final `;`, in canonical form (2.4), for
   example `IFCWALL('2XQ$n5SLP5MBLyL442paFx',#5,'Wall',$,$,#32,#38,$,.STANDARD.)`.
 - **attribute**: one top-level item of a record's parameter list, as canonical text, numbered from 0.
-- **value equality**: two records or attributes are equal when their canonical texts are equal character by
-  character. Nothing is decoded or normalised beyond 2.4: `1.`, `1.0` and `1.E0` are three different values, and so
-  are `'\X2\00E4\X0\'` and a string with the same character written another way.
-- **text order**: where texts are sorted or compared for the greater one (5.4, 8, 9.2), they are ordered by Unicode
-  code point, character by character, a shorter text before a longer one that starts with it. This is the order of
+- **value equality**: two records, attributes or header values are equal when their normalized forms (2.8) are equal
+  character by character. Texts that are equal are always equal values. Texts that differ can still be equal values:
+  `1.`, `1.0` and `1.E0` are one value, `#7` and `#007` are one value, and `'V\X\E4gg'`, `'V\X2\00E4\X0\gg'` and a
+  string with the same characters written in UTF-8 or with a combining diaeresis are one value. A side **changed** a
+  record or attribute when its value is not equal to base's.
+- **text order**: where texts are sorted or compared for the greater one (4.4, 5.4, 8, 9.2), they are ordered by the
+  Unicode code points of their normalized forms, character by character, a shorter text before a longer one that
+  starts with it, and texts with equal normalized forms by their canonical texts in the same way. This is the order of
   their bytes in UTF-8. It is not the order of UTF-16 code units, in which a JavaScript string compares: the two differ
   for characters above U+FFFF (corpus case 23).
 
@@ -55,18 +58,19 @@ and comments are allowed.
 
 - A string starts with `'` and ends at the next `'` that is not followed by another `'`. Two apostrophes in a row
   (`''`) are an escaped apostrophe inside the string.
-- Backslash sequences (`\\`, `\S\`, `\P..\`, `\X\hh`, `\X2\...\X0\`, `\X4\...\X0\`) are part of the string text and
-  are never decoded; they need no handling to find the end of a string, because a backslash does not escape an
-  apostrophe in this format.
+- Backslash sequences (`\\`, `\S\`, `\P..\`, `\X\hh`, `\X2\...\X0\`, `\X4\...\X0\`) are part of the string text;
+  they need no handling to find the end of a string, because a backslash does not escape an apostrophe in this format.
+  They are decoded only to compare (2.8), and written as they stand (10.3).
 - A string may contain `;`, `,`, `(`, `)`, `#`, `/*`, `$` and `*`; inside a string none of them has a meaning.
-- `$` (unset), `*` (derived), enumerations (`.T.`, `.ELEMENT.`), numbers, binaries (`"0A1"`), references (`#12`) and
-  typed values (`IFCLABEL('x')`) are tokens like any other: they are compared as text.
+- `$` (unset), `*` (derived), enumerations (`.T.`, `.ELEMENT.`), binaries (`"0A1"`) and type names of typed values
+  (`IFCLABEL('x')`) are compared as text. Strings, numbers and references are compared by their values (2.8).
 
 ### 2.4 Canonical form
 
 The canonical form of a statement is its text with all whitespace and comments outside strings removed, and every
-string kept exactly as written (including whitespace inside it). All comparison and all output use the canonical form.
-As a consequence, formatting differences (line breaks, indentation, spaces after commas, comments) are never changes.
+string kept exactly as written (including whitespace inside it). Output uses the canonical form (10), and comparison
+uses the normalized form (2.8) made from it. As a consequence, formatting differences (line breaks, indentation, spaces
+after commas, comments) are never changes.
 
 ### 2.5 Entity instances
 
@@ -85,7 +89,74 @@ As a consequence, formatting differences (line breaks, indentation, spaces after
 - **Lists** (`(...)`) and nested lists are attributes like any other: one value, compared as text, except the sets
   of references in 5.4.
 
-### 2.6 Errors
+### 2.6 Character encoding
+
+ISO 10303-21 fixes the encoding of a file and so names none: editions 1 and 2 allow only the characters 32 to 126 and
+write all others with the backslash sequences of 2.3, and edition 3 (2016) reads the file as UTF-8. Older exporters
+still write raw bytes from 0x80 in another encoding, mostly Windows-1252. The merge reads a file given as bytes, decides
+its encoding per file in this order, and decodes its text with it (corpus cases 46, 51, 52):
+
+1. **Given**: the option `encodings` names the encoding of that input (13). Bytes that are not valid in it decode to
+   U+FFFD.
+2. **ASCII**: no byte from 0x80 outside comments.
+3. **UTF-8**: every byte from 0x80 outside comments is part of a well-formed UTF-8 sequence (no overlong forms, no
+   surrogates, nothing above U+10FFFF).
+4. **Scored**: otherwise a single-byte encoding is chosen from the list of 2.7, by the score there. A string that is
+   well-formed UTF-8 with at least one byte from 0x80 is still decoded as UTF-8, and the file is reported as mixed.
+
+A UTF-8 byte order mark at the start is skipped (2.1). The result names the encoding of each input, whether it was
+certain (given, ASCII or UTF-8) or scored, and whether the file was mixed (13). A file given as text (a JavaScript or
+Python string) is already decoded, and is reported as ASCII or UTF-8 as its text would be in UTF-8.
+
+### 2.7 Scoring single-byte encodings
+
+The candidates, in this order, which also breaks ties: `windows-1252`, `windows-1250`, `windows-1257`,
+`windows-1254`, `windows-1251`, `koi8-r`, `windows-1253`, `iso-8859-2`, `iso-8859-5`, `iso-8859-7`. Their byte tables
+are those of Python's codecs of the same names; a byte those codecs do not define is undefined. For each candidate the
+bytes from 0x80 in the strings that are not decoded as UTF-8 (2.6, step 4) are decoded, and the score is the sum of:
+
+- **-100** for each such byte that is undefined, or decodes to U+0080 to U+009F;
+- **-2** for each that decodes to a symbol outside the common ones (no-break space and
+  `° ± ² ³ µ · ¹ ¼ ½ ¾ × ÷ § © ® ™ € – — ‘ ’ ‚ “ ” „ • … « » ‹ › ¢ £ ¥ ¦ ¨ ¯ ´ ¸ ¬ ‰ ¡ ¿ ª º`), and 0 for a common one;
+- for each **word** (a longest run of letters, ASCII or decoded, inside one string) with `n` letters decoded from bytes
+  from 0x80: **-10·n** when its letters are of more than one script (ASCII letters count as Latin); otherwise **+10·n**
+  when one language of the candidate has every one of those `n` letters, in lower case, in its alphabet (appendix A),
+  and **+1·n** when none has;
+- **-5** for each lower-case letter that is followed in the same word by an upper-case one.
+
+The highest score wins. The letters, their scripts and their cases come from the tables, which `tools/text_tables.py`
+writes into both versions, so both decide the same for the same bytes. The letters of Swedish, Danish, Finnish and
+German in Windows-1252 decode to letters that no language of Windows-1250 has together (Swedish å becomes ĺ), and
+Czech or Polish words in Windows-1252 mix letters of different languages, so the score tells them apart; Cyrillic
+words decoded as a Latin candidate mix scripts or score as unknown letters.
+
+### 2.8 Normalized form
+
+The normalized form of a record, an attribute or a header value is its canonical text with each of these tokens
+replaced, and everything else kept:
+
+- **Strings**: the characters the string stands for, decoded and in Unicode Normalization Form C, written between
+  apostrophes with `'` doubled. Raw characters are decoded by the file's encoding (2.6). `''` is `'`, `\\` is `\`,
+  `\S\c` is the character `c` plus 128 in the part of ISO 8859 that the last `\PA\` to `\PI\` before it in the same
+  string selected (A, ISO 8859-1, when none did), `\X\hh` is U+00hh, `\X2\` followed by groups of four hex digits up
+  to `\X0\` gives UTF-16 code units (a surrogate pair is one character, a lone surrogate U+FFFD), and `\X4\` with
+  groups of eight hex digits gives code points (above U+10FFFF: U+FFFD). Hex digits may be upper or lower case. A
+  backslash that begins none of these stands for itself. NFC uses the tables of Unicode 16.0, which
+  `tools/text_tables.py` writes into both versions (corpus cases 45, 47).
+- **Integers** (`[+-]digits` not followed by `.`): the number in decimal, without sign for zero and without leading
+  zeros (`+007` is `7`).
+- **Reals** (`[+-]digits.digits` with an optional `E[+-]digits`): with the mantissa's leading and trailing zeros
+  dropped, a real of at most 20 significant digits that reads as a finite IEEE 754 binary64 value is the shortest text
+  that reads back as the same value, in the form of 10.3: `1.`, `1.0`, `1.E0` and `0.1E1` are one value, and so are
+  `0.1` and `0.10000000000000001`, and `-0.` is `0.`. Any other real is its exact decimal, its significant digits in
+  the same form. ECMAScript lets engines round longer literals differently, and the exact decimal keeps both versions
+  equal; it cannot equal a shorter real, which has at most 17 digits (corpus case 48).
+- **References**: `#` and the id as an integer (`#007` is `#7`).
+
+A real and an integer stay different values (`1.` and `1`), as STEP types them differently. Normalized forms are used
+only to compare; the output is written as 10.3 says.
+
+### 2.9 Errors
 
 A file that breaks 2.1 to 2.5 is a parse error, reported with the line number and the input (base, ours or theirs).
 A parse error is not a conflict: the merge does not run.
@@ -222,6 +293,11 @@ For each attribute index `i`, with values `bi`, `oi` and `ti`:
 The merged record is `TYPE(` + the results joined with `,` + `)`. If any attribute is in conflict, the record is in
 conflict and is left out of the output (see 9.3 for partial output).
 
+**The form of a result.** Equal values (1) can be written in different forms, and the result is written in this form:
+where neither side changed a record or attribute, base's text; where one side changed it, that side's text; where both
+changed it to equal values with the same text, that text, and with different texts the fixed form of 10.3 (corpus case
+50). So a side that only wrote its strings or numbers in another form changes nothing in the output.
+
 ### 5.3 Lists are values
 
 A list attribute, nested or not, is a single value. Two sides that change different items of the same list, or reorder
@@ -328,7 +404,8 @@ References to ids that exist in none of the three files were already broken in t
 
 Header records are matched by name (`FILE_DESCRIPTION`, `FILE_NAME`, `FILE_SCHEMA`, ...); a name that occurs more than
 once is matched by name and occurrence (`NAME#2` for the second). They are merged with 5.1, 5.2 and 6, without set
-attributes, with one exception: when both sides changed attribute 1 of `FILE_NAME` (the time stamp) to different values,
+attributes, with two exceptions. Attribute 1 of `FILE_DESCRIPTION` (the implementation level) is not merged: 10.2
+sets it. When both sides changed attribute 1 of `FILE_NAME` (the time stamp) to different values,
 the result is the greater of the two canonical texts in text order (1); for ISO 8601 time stamps in the same form
 that is the later one. Header records added on both sides with different records are a conflict of kind
 `entity` with base `null`. The output keeps the base order, followed by added records in the text order of their
@@ -352,7 +429,7 @@ Each conflict is an object with exactly these fields:
 | `attribute` | the attribute index, or `null` for a whole record |
 | `attributeName` | the name of attribute `attribute` of type `entity` (compared in upper case): in the data as the schema of 5.4 declares it (for example `ObjectType`), and in the header as ISO 10303-21 names it (for example `time_stamp`); `null` when `entity` or `attribute` is `null`, or when the schema, the type or the index is not known |
 | `ref` | the referenced deleted id for `reference-to-deleted`, the smaller of the two ids for `duplicate-globalid`, else `null` |
-| `base`, `ours`, `theirs` | the canonical text of the attribute (or whole record) in each file, `null` where absent |
+| `base`, `ours`, `theirs` | the canonical text of the attribute (or whole record) in each file, with its raw characters decoded (2.6), `null` where absent |
 | `deletedBy` | `ours`, `theirs` or `both`: who deleted, for `delete-modify` and `reference-to-deleted`; else `null` |
 | `duplicateIfKept` | for `delete-modify` in the data: the records of the deleting side that would have the same GlobalId as the changed record if it were kept, those that 9.6 would count with it, as a list of `{id, side, globalId}` in ascending `id`, with `id` as written in that side's file and `side` that side (corpus case 42); `null` when there are none, and for every other kind |
 
@@ -428,14 +505,45 @@ duplicate.
 
 ## 10. Output
 
+### 10.1 Form
+
 - `ISO-10303-21;`, `HEADER;`, the merged header records, `ENDSEC;`, `DATA` with base's parameters and `;`, one line
   `#<id>=<record>;` per entity in **ascending numeric id order**, `ENDSEC;`, `END-ISO-10303-21;`, each statement on
   its own line, and a final line break.
 - Records are written in canonical form (2.4): one line each, no spaces outside strings, no comments.
+- The output is UTF-8. A file given as bytes gives bytes, and one given as text gives text (13).
 - Line breaks are those of base: CR LF if the first line break in base is CR LF, else LF.
 - **Determinism**: the output and the conflict list depend only on the three inputs and the options, never on time,
   hashing order or the platform. The same inputs give byte-identical output. With ours and theirs swapped and
   `renumber` swapped too, the output is identical and the conflicts are the same with `ours` and `theirs` exchanged.
+
+### 10.2 Edition
+
+The output follows the lowest edition of ISO 10303-21 among the three inputs, so that every program that reads the
+inputs reads it (corpus case 49). The edition of a file is attribute 1 of its `FILE_DESCRIPTION`, `'v;cc'`: `2;1`
+is edition 1, `3;1` edition 2 and `4;1` to `4;3` edition 3. Inputs are ordered by `v`, then `cc`, as numbers; a value
+that does not read as `v;cc`, or a file without `FILE_DESCRIPTION`, counts as `2;1`. The output's attribute 1 is the
+lowest input's value as written, or `'2;1'` when that value did not read. Where the output holds what that edition does
+not allow, it gets the lowest edition that does: parameters of `DATA` and the header records `FILE_POPULATION`,
+`SECTION_LANGUAGE` and `SECTION_CONTEXT` need `'3;1'`. Without `FILE_DESCRIPTION` in the output nothing is set.
+
+### 10.3 Strings in the output
+
+A string is written as it stands in the file its record or attribute came from (5.2), with its raw characters
+decoded (2.6) and written in UTF-8, except:
+
+- **Edition 1 and 2** allow no raw character from U+0080: in an output of those editions, each run of such characters
+  in a string is written as `\X2\` with four hex digits per UTF-16 code unit and `\X0\`, or as `\X4\` with eight per
+  code point and `\X0\` when the run holds a character above U+FFFF, in upper case. The rest of the string, its
+  backslash sequences included, stays as it was. This holds in every record of the output, also one no side changed,
+  because the file would otherwise break the edition it names; `stats.reencoded` counts the strings (13). Raw
+  characters outside strings, which no edition allows and no sequence can write, stay as they are.
+- **The fixed form** of a value that both sides changed to equal values with different texts (5.2) is its normalized
+  form (2.8) with each string written again: characters 32 to 126 as they are (`'` and `\` doubled), characters below
+  32 and 127 as `\X\hh`, and others, in edition 3 raw, in editions 1 and 2 as above. Reals are written as their
+  shortest form: `0.` for zero; otherwise, for an absolute value from 1E-5 up to but not including 1E15, digits with a
+  point and no exponent (`1.`, `12.5`, `0.00015`); and else one digit, a point, the other digits and `E` with the
+  exponent, `-` before it when negative and at least two digits (`1.5E-05`, `1.E21`).
 
 ## 11. Out of scope, and why
 
@@ -449,6 +557,8 @@ duplicate.
   containment relationships for one element). Checking that is the job of a validator after the merge.
 - **Automatic conflict resolution** beyond owner history (5.5): every other conflict fails the merge, object
   placements included.
+- **UTF-16, and encodings outside 2.7 and 13**: STEP files are ASCII or UTF-8 by the standard, and older ones mostly
+  Windows-1252. A file that starts with a UTF-16 byte order mark is a parse error.
 - **Several DATA sections and edition 3 sections** (see 2.1). Renumbered or re-exported files are recognised and
   refused (9.5), not merged.
 
@@ -483,17 +593,25 @@ compares conflicts.
 
 ## 13. Interface
 
-- `IfcMerge.parse(text)` returns a model `{header, dataParams, eol, maxId, entities, store}`: `header` is the list of
+- `IfcMerge.parse(input)` takes a string or a `Uint8Array` (2.6) and returns a model `{header, dataParams, eol, maxId, entities, store}`: `header` is the list of
   canonical header records, `entities` a read-only Map-like view (`get`, `has`, `size`, `keys`, `values`, `entries`,
   `forEach`) from id to canonical record, and `store` the internal index (see below).
 - `IfcMerge.createParser()` returns `{push(chunk), end()}` for reading a file in pieces; `end()` returns the model.
-- `IfcMerge.merge(base, ours, theirs, options)` takes texts or models (also hand-built `{header, entities: Map}`)
+- `IfcMerge.merge(base, ours, theirs, options)` takes strings, `Uint8Array`s or models (also hand-built
+  `{header, entities: Map}`)
   and returns `{ok, text, conflicts, resolved, renumbered, stats}`. In a hand-built model the ids are whole numbers
   from 0 to the largest id of 2.5; other ids, an `idFloor` above that id, and new ids that would pass it (4.2) throw a
   `RangeError`. Options: `renumber` (`"ours"` default, or
   `"theirs"`), `setMerge` (default true), `resolveOwnerHistory` (default true), `partial` (default false), `idFloor`
-  (default 0, see 4.2), `chunks` (default false: when true, the output comes as `chunks`, an array of strings to write
-  in turn or to pass to a Blob, and `text` is null).
+  (default 0, see 4.2), `encodings` (default none: an object whose keys `base`, `ours` and `theirs` name the encoding
+  of an input given as bytes, one of the candidates of 2.7, `iso-8859-1`, `iso-8859-4`, `iso-8859-9` or `utf-8`; an
+  unknown name throws a `RangeError`), `chunks` (default false: when true, the output comes as `chunks`, an array of
+  strings, or of `Uint8Array`s when base was bytes, to write in turn or to pass to a Blob, and `text` is null). `text`
+  is a `Uint8Array` in UTF-8 when base was given as bytes, and a string otherwise.
+- `stats.encodings` has for `base`, `ours` and `theirs` an object `{encoding, certain, mixed}`: the encoding the input
+  was read with (`ascii`, `utf-8` or a name of 2.7 or above), whether it was given or certain (2.6, steps 1 to 3) and
+  whether strings in UTF-8 were found in a scored file. `stats.edition` is the output's implementation level (10.2) or
+  `null`, and `stats.reencoded` the number of strings written with `\X2\` or `\X4\` because of the edition (10.3).
 - `renumbered` is the renumbering of 4.2 as pairs `[old id, new id]`, one for every addition of the renumbered side,
   in ascending order, also where the new id happens to be the old one (corpus case 29), and empty when nothing is
   renumbered; `stats.renumberedSide` names the side, and is `null` when nothing is renumbered. `stats.maxId` is the largest id in the three files and among the new
@@ -507,13 +625,14 @@ errors (`test/cross.py` checks that):
   `merge(base, ours, theirs, *, renumber='ours', set_merge=True, resolve_owner_history=True, partial=False,
   id_floor=0)`, which returns a dict with the keys `ok`, `text`, `conflicts`, `resolved`, `renumbered` and `stats`.
   The conflicts are dicts with the fields of 9.1.
-- Texts are `bytes` or `str`. Bytes are merged as they are, whatever their encoding, and give bytes; a `str` gives a
-  `str`. There is no `chunks` option, and `create_parser` reads when `end()` is called.
+- Texts are `bytes` or `str`. Bytes are decoded as 2.6 says and give bytes in UTF-8; a `str` gives a `str`. `merge`
+  takes `encodings` as a dict with the same keys and names. There is no `chunks` option, and `create_parser` reads when `end()` is called.
 - A file that does not read raises `ParseError`, with `line`, and in `merge` with `input` (`base`, `ours` or `theirs`).
   Where JavaScript throws a `RangeError` (ids in a hand-built model, the id floor, new ids), Python raises a
   `ValueError` that is not a `ParseError`.
 - `python -m ifcmerge_py base.ifc ours.ifc theirs.ifc merged.ifc` merges files. Options: `--renumber ours|theirs`,
-  `--no-set-merge`, `--no-resolve-owner-history`, `--id-floor N`, `--partial` and `--report FILE`. Exit code 0:
+  `--no-set-merge`, `--no-resolve-owner-history`, `--id-floor N`, `--encoding INPUT=NAME` (for example
+  `--encoding ours=windows-1250`, once per input), `--partial` and `--report FILE`. Exit code 0:
   merged, and `merged.ifc` is written. Exit code 1: conflicts, and `merged.ifc` is left alone, or with `--partial`
   written with every conflict resolved to base. Exit code 2: an input does not read, new ids would pass the largest id
   (4.2, error code `IFCMERGE_RANGE`), or the command is used wrongly (also `--id-floor` above the largest id).
@@ -527,3 +646,41 @@ per entity, typed-array entries for the id, the record's offsets and flags; ids 
 `Int32Array` table (or by binary search when ids are sparse); records are sliced from the source only to compare them;
 the merge keeps one decision byte per base entity; and the writer copies runs of unchanged base lines as whole slices
 of the source when they are already in output form.
+
+## Appendix A. Alphabets for scoring encodings
+
+The letters beyond ASCII, in lower case, that each language of a candidate of 2.7 uses. A word scores as known (2.7)
+when one of its candidate's languages has all its decoded letters.
+
+| candidates | language | letters |
+| --- | --- | --- |
+| `windows-1252` | Swedish | å ä ö é |
+| | Danish, Norwegian | æ ø å é è ó ò ô |
+| | Finnish | ä ö å š ž |
+| | Estonian | ä õ ö ü š ž |
+| | German | ä ö ü ß |
+| | French | à â æ ç é è ê ë î ï ô œ ù û ü ÿ |
+| | Spanish | á é í ñ ó ú ü |
+| | Italian | à è é ì í î ò ó ù ú |
+| | Portuguese | á â ã à ç é ê í ó ô õ ú |
+| | Dutch | á é ë ï ó ö ü |
+| | Icelandic | á ð é í ó ú ý þ æ ö |
+| | Catalan | à ç è é í ï ò ó ú ü |
+| `windows-1250`, `iso-8859-2` | Czech | á č ď é ě í ň ó ř š ť ú ů ý ž |
+| | Slovak | á ä č ď é í ĺ ľ ň ó ô ŕ š ť ú ý ž |
+| | Polish | ą ć ę ł ń ó ś ź ż |
+| | Hungarian | á é í ó ö ő ú ü ű |
+| | Slovene | č š ž |
+| | Croatian | č ć đ š ž |
+| | Romanian | ă â î ş ţ |
+| `windows-1257` | Estonian | ä õ ö ü š ž |
+| | Latvian | ā č ē ģ ī ķ ļ ņ š ū ž |
+| | Lithuanian | ą č ę ė į š ų ū ž |
+| `windows-1254` | Turkish | â ç ğ ı î ö ş û ü |
+| `windows-1251`, `koi8-r`, `iso-8859-5` | Russian | а б в г д е ж з и й к л м н о п р с т у ф х ц ч ш щ ъ ы ь э ю я ё |
+| | Ukrainian | а б в г ґ д е є ж з и і ї й к л м н о п р с т у ф х ц ч ш щ ь ю я |
+| | Belarusian | а б в г д е ё ж з і й к л м н о п р с т у ў ф х ц ч ш ы ь э ю я |
+| | Bulgarian | а б в г д е ж з и й к л м н о п р с т у ф х ц ч ш щ ъ ь ю я |
+| | Serbian | а б в г д ђ е ж з и ј к л љ м н њ о п р с т ћ у ф х ц ч џ ш |
+| | Macedonian | а б в г д ѓ е ж з ѕ и ј к л љ м н њ о п р с т ќ у ф х ц ч џ ш |
+| `windows-1253`, `iso-8859-7` | Greek | α β γ δ ε ζ η θ ι κ λ μ ν ξ ο π ρ σ ς τ υ φ χ ψ ω ά έ ή ί ό ύ ώ ϊ ϋ ΐ ΰ |
