@@ -458,9 +458,20 @@ def name_checks():
     print('  ok')
 
 
+def package_checks():
+    """The two versions carry the same version number, and the package's licence file is the repository's."""
+    print('package')
+    js = re.search(r"const VERSION = '([^']*)';", (ROOT / 'src' / 'ifcmerge.js').read_text('utf-8'))
+    check('same version in JavaScript and Python', js is not None and js.group(1) == M.__version__,
+          js.group(1) if js else 'no VERSION in src/ifcmerge.js')
+    check('python/LICENSE is LICENSE', (ROOT / 'python' / 'LICENSE').read_bytes() == (ROOT / 'LICENSE').read_bytes())
+    print('  ok')
+
+
 def main() -> int:
     parser_checks()
     name_checks()
+    package_checks()
     folders = sorted(d for d in CORPUS.iterdir() if (d / 'case.json').exists())
     for d in folders:
         run_case(d)

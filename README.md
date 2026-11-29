@@ -25,6 +25,7 @@ of the 38 cases it has been run on, 21 agree with it and 17 differ on purpose, e
 | `python/` | the Python version: the package `ifcmerge_py` (Python 3.10 or later, standard library only) with `parse`, `create_parser`, `merge` and `serialize`, and a command line |
 | `corpus/` | 40 cases with `base.ifc`, `ours.ifc`, `theirs.ifc`, `case.json`, the expected result (`expected.ifc`, or `partial.ifc` for the partial output of a case that fails) and ifcmerge's reference result; see `corpus/README.md` |
 | `test/` | the test runners, the cross-check of the two versions, the corpus generator and the timing scripts |
+| `LICENSE` | the GNU Affero General Public License v3.0; `python/LICENSE` is the same text for the package |
 | `tools/schema_tables.py` | writes the tables of set attributes and attribute names into both versions from buildingSMART's EXPRESS schemas, which are not in this repository (`docs/rules.md` 5.4, 9.1) |
 
 ## JavaScript
@@ -53,10 +54,11 @@ The command exits with 0 when the files merged, 1 on conflicts (the merged file 
 to standard output or to the file of `--report`. The arguments have the order of a git merge driver, and
 `merged.ifc` may be the same file as `ours.ifc`.
 
-The package installs from a checkout with `pip install ./python`, or pinned to a commit of the repository:
+The package installs from a checkout with `pip install ./python`, or pinned to a release tag or a commit of the
+repository:
 
 ```
-pip install "git+https://github.com/marwiss/IfcMerge@<commit>#subdirectory=python"
+pip install "git+https://github.com/marwiss/IfcMerge@v0.3.0#subdirectory=python"
 ```
 
 ## Tests
@@ -89,4 +91,7 @@ ifcmerge itself is only run as a black box, in a separate project, to produce re
 
 ## Licence
 
-Not decided yet. The licence will be chosen if the trial works; until then no licence is granted.
+IfcMerge is licensed under the GNU Affero General Public License v3.0 or later ([LICENSE](LICENSE)). The copyright
+holder also lets [Dataspatium](https://github.com/marwiss/Dataspatium), the OpenCDE client that copies
+`src/ifcmerge.js`, use that copy under Dataspatium's own licence. The IFC schemas that the tables in both versions are
+generated from are buildingSMART's and are not part of this repository.
