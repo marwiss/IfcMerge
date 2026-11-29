@@ -19,7 +19,6 @@
   ],
   "renumbered": [],
   "ifcmerge": {
-    "agrees": null,
-    "reason": "Not yet run with ifcmerge."
+    "agrees": true
   }
 }
