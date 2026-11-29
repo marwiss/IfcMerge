@@ -22,7 +22,9 @@ both.
 
 The names are one table for the three schemas: per entity its parent and the names of its own explicit attributes,
 with a digit first that says which schemas have that line (1 IFC2X3, 2 IFC4, 4 IFC4X3, added up). A redeclared
-attribute keeps its inherited name and place, so it is not listed again.
+attribute keeps its inherited name and place, so it is not listed again. Every entity has a line, also one without a
+parent or attributes, and every parent must be declared, so that a missing line makes a type unknown instead of
+shifting its names.
 
 With --check nothing is written, and the exit code says whether the files hold the tables these schemas give.
 """
@@ -129,12 +131,13 @@ class Schema:
         return out
 
     def name_lines(self) -> list:
-        """'ENTITY:PARENT:Name,Name' for every entity with a parent or attributes of its own."""
+        """'ENTITY:PARENT:Name,Name' for every entity, so that a type whose parent is missing reads as unknown."""
         out = []
         for name, (_, parent, own) in sorted(self.entities.items()):
+            if parent is not None and parent not in self.entities:
+                raise ValueError(f'{self.file}: {name} is a subtype of {parent}, which the schema does not declare')
             names = [left for left, _ in own if not redeclared(left)]
-            if parent or names:
-                out.append(f"{name}:{parent or ''}:{','.join(names)}")
+            out.append(f"{name}:{parent or ''}:{','.join(names)}")
         return out
 
 

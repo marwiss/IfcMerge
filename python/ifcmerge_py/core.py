@@ -929,6 +929,7 @@ ATTRIBUTE_NAMES = (
     '1IFCCONDITIONCRITERION:IFCCONTROL:Criterion,CriterionDateTime;7IFCCONIC:IFCCURVE:Position;'
     '7IFCCONNECTEDFACESET:IFCTOPOLOGICALREPRESENTATIONITEM:CfsFaces;'
     '7IFCCONNECTIONCURVEGEOMETRY:IFCCONNECTIONGEOMETRY:CurveOnRelatingElement,CurveOnRelatedElement;'
+    '7IFCCONNECTIONGEOMETRY::;'
     '7IFCCONNECTIONPOINTECCENTRICITY:IFCCONNECTIONPOINTGEOMETRY:EccentricityInX,EccentricityInY,EccentricityInZ;'
     '7IFCCONNECTIONPOINTGEOMETRY:IFCCONNECTIONGEOMETRY:PointOnRelatingElement,PointOnRelatedElement;'
     '1IFCCONNECTIONPORTGEOMETRY:IFCCONNECTIONGEOMETRY:LocationAtRelatingElement,LocationAtRelatedElement,ProfileOfPort;'
@@ -1107,7 +1108,7 @@ ATTRIBUTE_NAMES = (
     '6IFCEVENTTIME:IFCSCHEDULINGTIME:ActualDate,EarlyDate,LateDate,ScheduleDate;'
     '6IFCEVENTTYPE:IFCTYPEPROCESS:PredefinedType,EventTriggerType,UserDefinedEventTriggerType;'
     '1IFCEXTENDEDMATERIALPROPERTIES:IFCMATERIALPROPERTIES:ExtendedProperties,Description,Name;'
-    '6IFCEXTENDEDPROPERTIES:IFCPROPERTYABSTRACTION:Name,Description,Properties;'
+    '6IFCEXTENDEDPROPERTIES:IFCPROPERTYABSTRACTION:Name,Description,Properties;6IFCEXTERNALINFORMATION::;'
     '7IFCEXTERNALLYDEFINEDHATCHSTYLE:IFCEXTERNALREFERENCE:;'
     '7IFCEXTERNALLYDEFINEDSURFACESTYLE:IFCEXTERNALREFERENCE:;'
     '1IFCEXTERNALLYDEFINEDSYMBOL:IFCEXTERNALREFERENCE:;'
@@ -1249,6 +1250,7 @@ ATTRIBUTE_NAMES = (
     '7IFCMATERIALCLASSIFICATIONRELATIONSHIP::MaterialClassifications,ClassifiedMaterial;'
     '6IFCMATERIALCONSTITUENT:IFCMATERIALDEFINITION:Name,Description,Material,Fraction,Category;'
     '6IFCMATERIALCONSTITUENTSET:IFCMATERIALDEFINITION:Name,Description,MaterialConstituents;'
+    '6IFCMATERIALDEFINITION::;'
     '7IFCMATERIALDEFINITIONREPRESENTATION:IFCPRODUCTREPRESENTATION:RepresentedMaterial;'
     '1IFCMATERIALLAYER::Material,LayerThickness,IsVentilated;'
     '6IFCMATERIALLAYER:IFCMATERIALDEFINITION:Material,LayerThickness,IsVentilated,Name,Description,Category,Priority;'
@@ -1266,7 +1268,7 @@ ATTRIBUTE_NAMES = (
     '6IFCMATERIALPROPERTIES:IFCEXTENDEDPROPERTIES:Material;'
     '2IFCMATERIALRELATIONSHIP:IFCRESOURCELEVELRELATIONSHIP:RelatingMaterial,RelatedMaterials,Expression;'
     '4IFCMATERIALRELATIONSHIP:IFCRESOURCELEVELRELATIONSHIP:RelatingMaterial,RelatedMaterials,MaterialExpression;'
-    '7IFCMEASUREWITHUNIT::ValueComponent,UnitComponent;'
+    '6IFCMATERIALUSAGEDEFINITION::;7IFCMEASUREWITHUNIT::ValueComponent,UnitComponent;'
     '1IFCMECHANICALCONCRETEMATERIALPROPERTIES:IFCMECHANICALMATERIALPROPERTIES:CompressiveStrength,MaxAggregateSize,AdmixturesDescription,Workability,ProtectivePoreRatio,WaterImpermeability;'
     '6IFCMECHANICALFASTENER:IFCELEMENTCOMPONENT:NominalDiameter,NominalLength,PredefinedType;'
     '1IFCMECHANICALFASTENER:IFCFASTENER:NominalDiameter,NominalLength;'
@@ -1294,7 +1296,7 @@ ATTRIBUTE_NAMES = (
     '7IFCOBJECT:IFCOBJECTDEFINITION:ObjectType;7IFCOBJECTDEFINITION:IFCROOT:;'
     '6IFCOBJECTIVE:IFCCONSTRAINT:BenchmarkValues,LogicalAggregator,ObjectiveQualifier,UserDefinedQualifier;'
     '1IFCOBJECTIVE:IFCCONSTRAINT:BenchmarkValues,ResultValues,ObjectiveQualifier,UserDefinedQualifier;'
-    '4IFCOBJECTPLACEMENT::PlacementRelTo;7IFCOCCUPANT:IFCACTOR:PredefinedType;'
+    '3IFCOBJECTPLACEMENT::;4IFCOBJECTPLACEMENT::PlacementRelTo;7IFCOCCUPANT:IFCACTOR:PredefinedType;'
     '3IFCOFFSETCURVE2D:IFCCURVE:BasisCurve,Distance,SelfIntersect;'
     '4IFCOFFSETCURVE2D:IFCOFFSETCURVE:Distance,SelfIntersect;'
     '3IFCOFFSETCURVE3D:IFCCURVE:BasisCurve,Distance,SelfIntersect,RefDirection;'
@@ -1354,7 +1356,7 @@ ATTRIBUTE_NAMES = (
     '6IFCPREDEFINEDPROPERTIES:IFCPROPERTYABSTRACTION:;'
     '6IFCPREDEFINEDPROPERTYSET:IFCPROPERTYSETDEFINITION:;1IFCPREDEFINEDSYMBOL:IFCPREDEFINEDITEM:;'
     '1IFCPREDEFINEDTERMINATORSYMBOL:IFCPREDEFINEDSYMBOL:;7IFCPREDEFINEDTEXTFONT:IFCPREDEFINEDITEM:;'
-    '7IFCPRESENTATIONLAYERASSIGNMENT::Name,Description,AssignedItems,Identifier;'
+    '6IFCPRESENTATIONITEM::;7IFCPRESENTATIONLAYERASSIGNMENT::Name,Description,AssignedItems,Identifier;'
     '7IFCPRESENTATIONLAYERWITHSTYLE:IFCPRESENTATIONLAYERASSIGNMENT:LayerOn,LayerFrozen,LayerBlocked,LayerStyles;'
     '7IFCPRESENTATIONSTYLE::Name;3IFCPRESENTATIONSTYLEASSIGNMENT::Styles;'
     '6IFCPROCEDURE:IFCPROCESS:PredefinedType;'
@@ -1376,7 +1378,7 @@ ATTRIBUTE_NAMES = (
     '6IFCPROJECTORDER:IFCCONTROL:PredefinedType,Status,LongDescription;'
     '1IFCPROJECTORDERRECORD:IFCCONTROL:Records,PredefinedType;1IFCPROPERTY::Name,Description;'
     '2IFCPROPERTY:IFCPROPERTYABSTRACTION:Name,Description;'
-    '4IFCPROPERTY:IFCPROPERTYABSTRACTION:Name,Specification;'
+    '4IFCPROPERTY:IFCPROPERTYABSTRACTION:Name,Specification;6IFCPROPERTYABSTRACTION::;'
     '1IFCPROPERTYBOUNDEDVALUE:IFCSIMPLEPROPERTY:UpperBoundValue,LowerBoundValue,Unit;'
     '6IFCPROPERTYBOUNDEDVALUE:IFCSIMPLEPROPERTY:UpperBoundValue,LowerBoundValue,Unit,SetPointValue;'
     '1IFCPROPERTYCONSTRAINTRELATIONSHIP::RelatingConstraint,RelatedProperties,Name,Description;'
@@ -1521,7 +1523,7 @@ ATTRIBUTE_NAMES = (
     '6IFCRELVOIDSELEMENT:IFCRELDECOMPOSES:RelatingBuildingElement,RelatedOpeningElement;'
     '6IFCREPARAMETRISEDCOMPOSITECURVESEGMENT:IFCCOMPOSITECURVESEGMENT:ParamLength;'
     '7IFCREPRESENTATION::ContextOfItems,RepresentationIdentifier,RepresentationType,Items;'
-    '7IFCREPRESENTATIONCONTEXT::ContextIdentifier,ContextType;'
+    '7IFCREPRESENTATIONCONTEXT::ContextIdentifier,ContextType;7IFCREPRESENTATIONITEM::;'
     '7IFCREPRESENTATIONMAP::MappingOrigin,MappedRepresentation;1IFCRESOURCE:IFCOBJECT:;'
     '6IFCRESOURCE:IFCOBJECT:Identification,LongDescription;'
     '6IFCRESOURCEAPPROVALRELATIONSHIP:IFCRESOURCELEVELRELATIONSHIP:RelatedResourceObjects,RelatingApproval;'
@@ -1722,7 +1724,7 @@ ATTRIBUTE_NAMES = (
     '1IFCTEXTSTYLETEXTMODEL::TextIndent,TextAlign,TextDecoration,LetterSpacing,WordSpacing,TextTransform,LineHeight;'
     '6IFCTEXTSTYLETEXTMODEL:IFCPRESENTATIONITEM:TextIndent,TextAlign,TextDecoration,LetterSpacing,WordSpacing,TextTransform,LineHeight;'
     '1IFCTEXTSTYLEWITHBOXCHARACTERISTICS::BoxHeight,BoxWidth,BoxSlantAngle,BoxRotateAngle,CharacterSpacing;'
-    '6IFCTEXTURECOORDINATE:IFCPRESENTATIONITEM:Maps;'
+    '1IFCTEXTURECOORDINATE::;6IFCTEXTURECOORDINATE:IFCPRESENTATIONITEM:Maps;'
     '7IFCTEXTURECOORDINATEGENERATOR:IFCTEXTURECOORDINATE:Mode,Parameter;'
     '4IFCTEXTURECOORDINATEINDICES::TexCoordIndex,TexCoordsOf;'
     '4IFCTEXTURECOORDINATEINDICESWITHVOIDS:IFCTEXTURECOORDINATEINDICES:InnerTexCoordIndices;'
@@ -1872,10 +1874,15 @@ def names_of(key, type_: bytes):
                 own[name.encode()] = (parent.encode(), names.split(',') if names else [])
         t = _NAME_TABLES[key] = (own, {})
     own, all_ = t
-    if type_ not in all_:
+    names = all_.get(type_)
+    if names is None:
+        # Only types of the schema are kept, so that a file full of unknown type names leaves nothing behind.
         e = own.get(type_)
-        all_[type_] = None if e is None else ((names_of(key, e[0]) or []) if e[0] else []) + e[1]
-    return all_[type_]
+        up = None if e is None else names_of(key, e[0]) if e[0] else []
+        if up is None:
+            return None
+        names = all_[type_] = up + e[1]
+    return names
 
 
 # The attributes of the header records, as ISO 10303-21 names them.
