@@ -75,6 +75,11 @@ node test/bench-real.js <model.ifc> [--scenario conflicts|clean] [--chunks]
 python -I test/bench-real.py <model.ifc> [--scenario conflicts|clean]
                             # timing and peak memory on a real model, edited in memory (3 runs); the two print the
                             # same sha256 of the merged output
+node test/bench-inputs.js --out DIR [--synthetic 2,6,12] [--model a.ifc ...]
+                            # writes base, ours and theirs for synthetic and given models in three scenarios
+python -I test/bench-cli.py DIR NAME='COMMAND {base} {ours} {theirs} {out}' ...
+                            # times merge tools as programs on those folders: wall time, peak memory, exit code and
+                            # output checksum, in turns; test/merge-files.js is a command line for the JavaScript
 ```
 
 On a real model of 176 MB (IFC2X3, 3.6 million instances) with about a thousand changes, five hundred additions and
