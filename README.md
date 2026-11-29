@@ -158,7 +158,7 @@ The package installs from a checkout with `pip install ./python`, or pinned to a
 repository:
 
 ```
-pip install "git+https://github.com/marwiss/ifc-three-way-merge@v0.6.0#subdirectory=python"
+pip install "git+https://github.com/marwiss/ifc-three-way-merge@v0.6.1#subdirectory=python"
 ```
 
 ## Using IFC Three-Way Merge with git

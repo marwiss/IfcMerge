@@ -5,9 +5,9 @@ and what changed for a caller (new fields in the result, changed rules, fixes). 
 version, the corpus, the tests or the documentation says that the script is unchanged, so that a copy of the script
 can be kept without comparing files. The same text goes into the notes of the tag's release.
 
-## Unreleased
+## 0.6.1 (2026-11-29)
 
-- `src/ifc3way.js`: changed since 0.6.0.
+- `src/ifc3way.js`: SHA-256 `48a7396ebb9d99d1f37a09f555761954b153743ca99e4f654c77e1427fd9f7c2`. Changed since 0.6.0.
 - Faster (both versions): where two values differ, only the part where their texts differ, widened to the nearest
   `,`, `(` or `)` outside strings, is put in normalized form to compare them (`docs/rules.md` 2.8). The results are
   the same.
