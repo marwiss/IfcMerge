@@ -7,13 +7,18 @@ can be kept without comparing files. The same text goes into the notes of the ta
 
 ## Unreleased
 
-- `src/ifcmerge.js`: changed since 0.3.0 (the SHA-256 is given at the tag).
+- `src/ifcmerge.js`: unchanged since 0.3.1.
+
+## 0.3.1 (2026-11-29)
+
+- `src/ifcmerge.js`: SHA-256 `ad5cb61b8df1d2779b67089d445d9935468531f6eb0a9d5d22057c12925e83c2`. Changed since 0.3.0.
 - Fix (both versions, `docs/rules.md` 9.6): a record that one side changed and that already had its GlobalId in base
   no longer takes part in a `duplicate-globalid` conflict. The other side's file held both records, so the merge made
   no duplicate. Before, two records that shared a GlobalId in base, each changed by one side, were a conflict. The
-  form of the result is unchanged. The corpus has case 41.
+  form of the result is unchanged.
 - Rules 9.6 now say that a record in conflict takes no part in `duplicate-globalid`, so a caller that keeps the changed
-  side of a `delete-modify` checks its GlobalId against the additions (corpus case 42; behaviour unchanged).
+  side of a `delete-modify` checks its GlobalId against the additions (behaviour unchanged).
+- The corpus has 42 cases (new: 41 and 42, with ifcmerge's reference results).
 - Tests: tools for timing merge tools as programs (`test/merge-files.js`, `test/bench-inputs.js`,
   `test/bench-cli.py`).
 

@@ -59,7 +59,7 @@ The package installs from a checkout with `pip install ./python`, or pinned to a
 repository:
 
 ```
-pip install "git+https://github.com/marwiss/IfcMerge@v0.3.0#subdirectory=python"
+pip install "git+https://github.com/marwiss/IfcMerge@v0.3.1#subdirectory=python"
 ```
 
 ## Tests
