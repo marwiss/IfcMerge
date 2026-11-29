@@ -111,6 +111,7 @@ compare.
 | `src/ifc3way.js` | the JavaScript version: a classic script (no modules, no DOM) for browsers, Web Workers and Node's `vm`; one global `Ifc3Way` with `parse`, `createParser`, `merge` and `serialize` |
 | `python/` | the Python version: the package `ifc3way` (Python 3.10 or later, standard library only) with `parse`, `create_parser`, `merge` and `serialize`, and a command line |
 | `corpus/` | 55 cases with `base.ifc`, `ours.ifc`, `theirs.ifc`, `case.json`, the expected result (`expected.ifc`, or `partial.ifc` for the partial output of a case that fails) and ifcmerge's reference result; see `corpus/README.md` |
+| `bin/ifc3way.js` | the command line for Node, which loads `src/ifc3way.js` |
 | `test/` | the test runners, the cross-check of the two versions, the corpus generator and the timing scripts |
 | `CHANGELOG.md` | each release: whether `src/ifc3way.js` changed since the previous tag, its SHA-256 and what changed for a caller |
 | `LICENSE` | the GNU Affero General Public License v3.0; `python/LICENSE` is the same text for the package |
@@ -123,6 +124,14 @@ const r = Ifc3Way.merge(baseBytes, oursBytes, theirsBytes, { renumber: 'ours' })
 // options also: edition 'lowest' | 'latest', strings 'keep' | 'escapedutf8' | 'rawutf8'
 // r.ok, r.text (the merged file, as base came in, or null on conflicts), r.conflicts, r.resolved, r.renumbered,
 // r.stats (with the encoding each input was read with, the output's edition and the strings written again)
+```
+
+The same script has a command line for Node (18 or later), with the arguments, options, exit codes and report of the
+Python command line below; it needs nothing but a checkout of the repository:
+
+```
+node bin/ifc3way.js base.ifc ours.ifc theirs.ifc merged.ifc [--report report.json] [--encoding ours=windows-1250]
+                    [--edition lowest|latest] [--strings keep|escapedutf8|rawutf8]
 ```
 
 ## Python
@@ -154,8 +163,9 @@ pip install "git+https://github.com/marwiss/ifc-three-way-merge@v0.5.0#subdirect
 
 ## Using IFC Three-Way Merge with git
 
-Git's own line merge cannot merge IFC files, so the Python command line can stand in for it, in either of two ways.
-Both were tried with git 2.55 on Windows and gave the same file.
+Git's own line merge cannot merge IFC files, so either command line can stand in for it, in either of two ways.
+Both were tried with git 2.55 on Windows and gave the same file. The examples use Python; for Node, put
+`node /path/to/ifc-three-way-merge/bin/ifc3way.js` where they say `python -m ifc3way`.
 
 **As a merge driver**, which runs by itself in `git merge` for every IFC file. In the repository's `.gitattributes`:
 

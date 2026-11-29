@@ -666,6 +666,11 @@ errors (`test/cross.py` checks that):
   the same file as `ours.ifc`, as a git merge driver needs; a device, such as `nul` on Windows or `/dev/null`, is
   written directly.
 
+`node bin/ifc3way.js` is the same command line for Node, loading `src/ifc3way.js`: the same arguments, options, exit
+codes, report and writing (`test/cross.py` runs both on the corpus and on wrong input and usage). Options are given in
+full, also as `--option=value`; usage errors are written as Python's `argparse` writes them, with the program name
+`node bin/ifc3way.js`.
+
 The JavaScript keeps memory low for large files, which the rules do not depend on: a model holds its source text and,
 per entity, typed-array entries for the id, the record's offsets and flags; ids are looked up in a dense
 `Int32Array` table (or by binary search when ids are sparse); records are sliced from the source only to compare them;

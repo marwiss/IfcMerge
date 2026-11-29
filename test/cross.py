@@ -14,8 +14,11 @@
 # header records in lower case), and written with different line breaks, order, whitespace, comments and DATA
 # parameters.
 # Some cases have sparse ids, and some are damaged so that they do not read. --keep leaves the files for inspection.
+# Then both command lines, python -m ifc3way and node bin/ifc3way.js, run on every corpus case and on wrong input and
+# usage, and must give the same exit code, file and report.
 import argparse
 import json
+import os
 import random
 import re
 import shutil
@@ -451,6 +454,102 @@ def random_case(rng, bases):
     return texts, options
 
 
+# ---------------------------------------------------------------------------------------------------- the command lines
+
+def cli_arguments(options) -> list:
+    """The options of case.json as arguments of the command lines."""
+    out = []
+    for k, v in options.items():
+        if k == 'renumber':
+            out += ['--renumber', v]
+        elif k == 'idFloor':
+            out += ['--id-floor', str(v)]
+        elif k in ('edition', 'strings'):
+            out += ['--' + k, v]
+        elif k == 'partial' and v:
+            out.append('--partial')
+        elif k == 'setMerge' and not v:
+            out.append('--no-set-merge')
+        elif k == 'resolveOwnerHistory' and not v:
+            out.append('--no-resolve-owner-history')
+        elif k == 'encodings':
+            out += [a for key, name in v.items() for a in ('--encoding', f'{key}={name}')]
+    return out
+
+
+def run_python_cli(argv) -> int:
+    from contextlib import redirect_stderr, redirect_stdout
+    import io
+    from ifc3way.__main__ import main as cli
+    with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+        try:
+            return cli(argv)
+        except SystemExit as e:
+            return e.code
+
+
+def cli_outcome(code, out: Path, report: Path):
+    """What a command line gave: the exit code, the bytes written and the report without its times."""
+    rep = json.loads(report.read_text('utf-8')) if report.exists() else None
+    if rep and 'stats' in rep:
+        rep['stats'].pop('ms', None)
+    return code, out.read_bytes() if out.exists() else None, rep
+
+
+def cli_check(node: str, tmp: Path) -> int:
+    """Both command lines on every corpus case with its options, with --partial, and on wrong input and usage: the
+    same exit code, the same file and the same report (rules 13)."""
+    jobs = []
+    for d in sorted(x for x in CORPUS.iterdir() if (x / 'case.json').exists()):
+        info = json.loads((d / 'case.json').read_text('utf-8'))
+        files = [str(d / f'{k}.ifc') for k in ('base', 'ours', 'theirs')]
+        options = cli_arguments(info.get('options') or {})
+        jobs.append((d.name, files, options))
+        if info['expected'] == 'conflict':
+            jobs.append((d.name + ' --partial', files, options + ['--partial']))
+    d = CORPUS / '03-different-attributes'
+    files = [str(d / f'{k}.ifc') for k in ('base', 'ours', 'theirs')]
+    damaged = tmp / 'damaged.ifc'
+    damaged.write_bytes((d / 'ours.ifc').read_bytes().replace(b'#3=', b'#3', 1))
+    jobs += [('missing theirs', files[:2] + [str(tmp / 'missing.ifc')], []),
+             ('damaged ours', [files[0], str(damaged), files[2]], []),
+             ('id floor at the limit', files, ['--id-floor', str(M.core.MAX_ID)]),
+             ('id floor past the limit', files, ['--id-floor', str(M.core.MAX_ID + 1)]),
+             ('unknown edition', files, ['--edition', 'newest']),
+             ('unknown encoding', files, ['--encoding', 'ours=klingon']),
+             ('too few arguments', files[:2], []),
+             ('options after the files', files, ['--strings', 'rawutf8', '--edition=latest'])]
+    failures = 0
+    for n, (name, files, options) in enumerate(jobs):
+        results = []
+        for side in ('py', 'js'):
+            out, report = tmp / f'cli{n}.{side}.ifc', tmp / f'cli{n}.{side}.json'
+            argv = files + ([str(out)] if len(files) == 3 else []) + ['--report', str(report)] + options
+            if side == 'py':
+                code = run_python_cli(argv)
+            else:
+                code = subprocess.run([node, str(ROOT / 'bin' / 'ifc3way.js')] + argv, capture_output=True).returncode
+            results.append(cli_outcome(code, out, report))
+        py, js = results
+        if py != js:
+            failures += 1
+            if failures <= 10:
+                which = ['exit code', 'file', 'report']
+                print(f'FAIL command line {name}: differs in ' + ', '.join(w for w, a, b in zip(which, py, js) if a != b))
+                if py[2] != js[2]:
+                    print('  python:     ' + json.dumps(py[2])[:400])
+                    print('  javascript: ' + json.dumps(js[2])[:400])
+    # A device such as nul or /dev/null is written directly, and no file of that name is made (rules 13).
+    d = CORPUS / '01-add-wall-each-side'
+    files = [str(d / f'{k}.ifc') for k in ('base', 'ours', 'theirs')]
+    code = subprocess.run([node, str(ROOT / 'bin' / 'ifc3way.js')] + files + [os.devnull, '--report', os.devnull],
+                          capture_output=True, cwd=tmp).returncode
+    if code != 0 or any(tmp.glob('nul*')):
+        failures += 1
+        print(f'FAIL command line to a device: exit {code}, files {[p.name for p in tmp.glob("nul*")]}')
+    print(f'{len(jobs)} runs of both command lines: {failures} differences')
+    return failures
+
 # ---------------------------------------------------------------------------------------------------- the check
 
 def python_result(job):
@@ -553,6 +652,7 @@ def main() -> int:
               + f'; {reencoded} merges with strings written again, {edited} of another edition than 2;1')
         print('merges by strings and edition: ' + ', '.join(f'{k} {n}' for k, n in sorted(forms.items())))
         print(f'{failures} differences between JavaScript and Python')
+        failures += cli_check(node, tmp)
         if failures and not args.keep:
             print('run again with --keep to inspect the files')
         return 0 if failures == 0 else 1
