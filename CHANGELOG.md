@@ -5,6 +5,14 @@ and what changed for a caller (new fields in the result, changed rules, fixes). 
 version, the corpus, the tests or the documentation says that the script is unchanged, so that a copy of the script
 can be kept without comparing files. The same text goes into the notes of the tag's release.
 
+## Unreleased
+
+- `src/ifc3way.js`: changed since 0.6.0.
+- Faster (both versions): where two values differ, only the part where their texts differ, widened to the nearest
+  `,`, `(` or `)` outside strings, is put in normalized form to compare them (`docs/rules.md` 2.8). The results are
+  the same.
+- `test/bench-real.js --bytes` gives the model to `parse` as bytes, as a browser worker does.
+
 ## 0.6.0 (2026-11-29)
 
 - `src/ifc3way.js`: SHA-256 `127a67d7d9838878ca0195345f8b8659f3e7bfbdd2cb2123fd124c865a416388`. Changed since 0.5.0 only in its version number;
