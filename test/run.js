@@ -123,7 +123,8 @@ function runCase(dir) {
   const info = JSON.parse(read('case.json'));
   // The inputs as bytes, as a file is read (rules 2.6); the results' bytes as text, to compare.
   const bytes = (f) => fs.readFileSync(path.join(dir, f));
-  const base = bytes('base.ifc'), ours = bytes('ours.ifc'), theirs = bytes('theirs.ifc');
+  const base = bytes('base.ifc');
+  let ours = bytes('ours.ifc'), theirs = bytes('theirs.ifc');
   const asText = (x) => (x === null || typeof x === 'string' ? x : Buffer.from(x).toString('utf8'));
   const M = Object.assign({}, Lib, {
     merge(...a) {
@@ -135,6 +136,18 @@ function runCase(dir) {
   });
   const before = failures;
   console.log(info.name);
+  // A side written anew is aligned to base first (rules 14); the aligned text is then that side.
+  if (info.align) {
+    const a = Lib.align(base, info.align === 'ours' ? ours : theirs);
+    check('align: stats as in case.json', json(a.stats) === json(info.alignStats), json(a.stats));
+    check('align: bytes in give bytes', a.text instanceof Uint8Array || Object.prototype.toString.call(a.text) === '[object Uint8Array]');
+    const again = Lib.align(base, info.align === 'ours' ? ours : theirs);
+    check('align: deterministic', Buffer.from(again.text).equals(Buffer.from(a.text)));
+    const aligned = Buffer.from(a.text);
+    if (info.align === 'ours') ours = aligned; else theirs = aligned;
+    const inPlace = Lib.merge(base, aligned, base);
+    check('align: the aligned side is an edit in place (no conflict on the file)', !inPlace.conflicts.some((c) => c.kind === 'file'), json(inPlace.conflicts));
+  }
   const r = M.merge(base, ours, theirs, info.options);
 
   if (info.expected === 'merged') {

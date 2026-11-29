@@ -24,7 +24,7 @@ import stat
 import sys
 import tempfile
 
-from .core import ENCODING_NAMES, MAX_ID, VERSION, IdRangeError, ParseError, merge, parse_input, share_statements
+from .core import ENCODING_NAMES, MAX_ID, VERSION, IdRangeError, ParseError, align, merge, parse_input, share_statements
 
 EXIT_MERGED, EXIT_CONFLICTS, EXIT_ERROR = 0, 1, 2
 
@@ -51,6 +51,9 @@ def _arguments(argv):
     p.add_argument('--strings', choices=('keep', 'escapedutf8', 'rawutf8'), default='keep',
                    help='keep strings as they stand, or write all of them again, with characters from U+0080 as '
                         'escapes or raw in UTF-8 (which gives edition 3) (default: keep)')
+    p.add_argument('--align', choices=('ours', 'theirs'),
+                   help='align that side to base before the merge, for a side that was exported anew with other ids '
+                        '(rules 14)')
     p.add_argument('--partial', action='store_true',
                    help='write the merged file also when there are conflicts, each resolved to base (exit code 1)')
     p.add_argument('--report', metavar='FILE', help='write the JSON report to FILE instead of standard output')
@@ -130,7 +133,12 @@ def main(argv=None) -> int:
         except ParseError as e:
             return _fail(args, e.code, str(e), e.input, e.line)
         del text
+    aligned = None
     try:
+        if args.align:  # the side written anew, moved to base's ids (rules 14)
+            k = 1 if args.align == 'ours' else 2
+            a = align(models[0], models[k], id_floor=args.id_floor)
+            models[k], aligned = share_statements(parse_input(a['text'], args.align), models[0]), a['stats']
         r = merge(*models, renumber=args.renumber, set_merge=not args.no_set_merge,
                   resolve_owner_history=not args.no_resolve_owner_history, partial=args.partial,
                   id_floor=args.id_floor, edition=args.edition, strings=args.strings)
@@ -140,8 +148,11 @@ def main(argv=None) -> int:
     try:
         if r['text'] is not None:
             _write_atomically(args.merged, r['text'])
-        _emit({'ok': r['ok'], 'conflicts': r['conflicts'], 'resolved': r['resolved'], 'renumbered': r['renumbered'],
-               'stats': r['stats'], 'version': VERSION}, args.report)
+        report = {'ok': r['ok'], 'conflicts': r['conflicts'], 'resolved': r['resolved'], 'renumbered': r['renumbered'],
+                  'stats': r['stats'], 'version': VERSION}
+        if aligned is not None:
+            report['align'] = aligned
+        _emit(report, args.report)
     except OSError as e:
         return _fail(args, 'IFC3WAY_IO', f'cannot write {e.filename or args.merged}: {e.strerror or e}')
     return EXIT_MERGED if r['ok'] else EXIT_CONFLICTS

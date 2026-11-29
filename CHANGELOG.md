@@ -5,6 +5,17 @@ and what changed for a caller (new fields in the result, changed rules, fixes). 
 version, the corpus, the tests or the documentation says that the script is unchanged, so that a copy of the script
 can be kept without comparing files. The same text goes into the notes of the tag's release.
 
+## Unreleased
+
+- `src/ifc3way.js`: changed since 0.6.0.
+- New: `align(base, side, options)` in both versions and `--align ours|theirs` on both command lines (`docs/rules.md`
+  14): a side that was exported anew with other ids is aligned to base, with every record that can be shown to be a
+  base instance moved to its id, so that it merges as an edit in place. `stats` counts the pairs by GlobalId, through
+  references and of loose records, the unpaired and blocked records, and contradicted proposals. With `--align` the
+  report has `align` with those counts.
+- The corpus has 60 cases (new: 56 to 60, a side aligned to base: written anew, a moved point, a duplicated GlobalId,
+  a shared direction written as two copies, and loose styled items).
+
 ## 0.6.0 (2026-11-29)
 
 - `src/ifc3way.js`: SHA-256 `127a67d7d9838878ca0195345f8b8659f3e7bfbdd2cb2123fd124c865a416388`. Changed since 0.5.0 only in its version number;

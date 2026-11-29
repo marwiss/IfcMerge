@@ -189,6 +189,18 @@ def run_case(folder: Path):
     opts = {OPTIONS[k]: v for k, v in (info.get('options') or {}).items()}
     before = failures
     print(info['name'])
+    # A side written anew is aligned to base first (rules 14); the aligned text is then that side.
+    if info.get('align'):
+        a = M.align(base, ours if info['align'] == 'ours' else theirs)
+        check('align: stats as in case.json', dumps(a['stats']) == dumps(info['alignStats']), dumps(a['stats']))
+        check('align: deterministic', M.align(base, ours if info['align'] == 'ours' else theirs)['text'] == a['text'])
+        if info['align'] == 'ours':
+            ours = a['text']
+        else:
+            theirs = a['text']
+        in_place = M.merge(base, a['text'], base)
+        check('align: the aligned side is an edit in place (no conflict on the file)',
+              not any(c['kind'] == 'file' for c in in_place['conflicts']), dumps(in_place['conflicts']))
     r = M.merge(base, ours, theirs, **opts)
 
     if info['expected'] == 'merged':
@@ -331,6 +343,8 @@ def run_case(folder: Path):
         out, report = Path(tmp) / 'merged.ifc', Path(tmp) / 'report.json'
         args = [str(folder / 'base.ifc'), str(folder / 'ours.ifc'), str(folder / 'theirs.ifc'), str(out),
                 '--report', str(report)] + cli_options(info.get('options') or {})
+        if info.get('align'):
+            args += ['--align', info['align']]
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             code = cli(args)
         rep = json.loads(report.read_text('utf-8')) if report.exists() else {}

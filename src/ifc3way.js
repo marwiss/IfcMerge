@@ -2,7 +2,7 @@
  * IFC Three-Way Merge: a simple three-way merge of IFC STEP data (ISO 10303-21), entity instance by entity instance.
  *
  * A classic script: no modules, no imports, no DOM. It runs in a browser page, in a Web Worker (importScripts) and in
- * Node's vm module, and defines one global, Ifc3Way, with parse, createParser, merge and serialize.
+ * Node's vm module, and defines one global, Ifc3Way, with parse, createParser, merge, align and serialize.
  * The rules it implements are written down in docs/rules.md; section numbers in the comments refer to that file.
  * The method follows the ifcmerge whitepaper (see README.md); no code was taken from ifcmerge.
  *
@@ -3546,5 +3546,212 @@
     return result;
   }
 
-  root.Ifc3Way = Object.freeze({ version: VERSION, parse, createParser, merge, serialize, splitRecord });
+  // ------------------------------------------------------------------------------------------------ align
+
+  /**
+   * Whether two records have the same masked text (rules 14): equal once every reference outside strings is written
+   * as `#`. The references go to ra and rb in order; returns their number, or -1 when the texts differ.
+   */
+  function maskedEqual(a, b, ra, rb) {
+    ra.length = 0; rb.length = 0;
+    const na = a.length, nb = b.length;
+    let i = 0, j = 0, inString = false;
+    while (i < na && j < nb) {
+      const c = a.charCodeAt(i), d = b.charCodeAt(j);
+      if (!inString && c === HASH && d === HASH && isDigit(a.charCodeAt(i + 1)) && isDigit(b.charCodeAt(j + 1))) {
+        let v = 0, w = 0;
+        for (i++; i < na && isDigit(a.charCodeAt(i)); i++) v = v * 10 + a.charCodeAt(i) - 48;
+        for (j++; j < nb && isDigit(b.charCodeAt(j)); j++) w = w * 10 + b.charCodeAt(j) - 48;
+        ra.push(v); rb.push(w);
+        continue;
+      }
+      if (c !== d) return -1;
+      if (c === QUOTE) inString = !inString;
+      i++; j++;
+    }
+    return i === na && j === nb ? ra.length : -1;
+  }
+
+  /** The record with every reference outside strings written as fn(id); a reference stays where fn gives undefined. */
+  function mapRefs(rec, fn) {
+    if (rec.indexOf('#') < 0) return rec;
+    const n = rec.length;
+    let out = '', seg = 0;
+    for (let j = 0; j < n; j++) {
+      const c = rec.charCodeAt(j);
+      if (c === QUOTE) {
+        const k = stringEnd(rec, j, n + 1);
+        if (k < 0) break;
+        j = k;
+      } else if (c === HASH && isDigit(rec.charCodeAt(j + 1))) {
+        let k = j + 1, id = 0;
+        for (; k < n && isDigit(rec.charCodeAt(k)); k++) id = id * 10 + rec.charCodeAt(k) - 48;
+        const to = fn(id);
+        if (to !== undefined) { out += rec.slice(seg, j + 1) + to; seg = k; }
+        j = k - 1;
+      }
+    }
+    return out + rec.slice(seg);
+  }
+
+  /**
+   * Aligns a side that was written anew to base (rules 14): each side record that can be shown to be a base instance
+   * moves to that instance's id, every other one to a new id above all ids.
+   * @param {string|Uint8Array|Model} baseIn
+   * @param {string|Uint8Array|Model} sideIn
+   * @param {{idFloor?: number, encodings?: {base?: string, side?: string}}} [options]
+   * @returns {{text: string|Uint8Array, stats: object}}
+   */
+  function align(baseIn, sideIn, options) {
+    const opt = options || {};
+    if (opt.idFloor > MAX_ID) throw idRangeError('idFloor must be at most ' + MAX_ID);
+    const enc = opt.encodings || {};
+    const B = asModel(baseIn, 'base', enc.base), Sd = asModel(sideIn, 'side', enc.side);
+    const gB = guardsOf(B.store), gS = guardsOf(Sd.store);
+    const SB = hideGuards(B.store, gB), SS = hideGuards(Sd.store, gS);
+    const nB = SB.count, nS = SS.count;
+    const recsB = new Array(nB), recsS = new Array(nS);
+    for (let i = 0; i < nB; i++) recsB[i] = hidden(SB, i) ? null : recAt(SB, i);
+    for (let i = 0; i < nS; i++) recsS[i] = hidden(SS, i) ? null : recAt(SS, i);
+    const at = (S, id) => { const i = indexOf(S, id); return i < 0 || hidden(S, i) ? -1 : i; };
+    const pairB = new Int32Array(nB).fill(-1), pairS = new Int32Array(nS).fill(-1);
+    const blockedB = new Uint8Array(nB), blockedS = new Uint8Array(nS);
+    const stats = { pairs: { globalId: 0, references: 0, loose: 0 }, unpaired: { base: 0, side: 0 },
+      blocked: { base: 0, side: 0 }, contradicted: 0, maxId: 0 };
+    const pair = (b, s) => { pairB[b] = s; pairS[s] = b; };
+    const block = (blocked, i, key) => { if (blocked[i] === 0) { blocked[i] = 1; stats.blocked[key]++; } };
+
+    // 14.1 Rooted pairs: a GlobalId that begins exactly one record in each file.
+    const gids = (recs) => {
+      const m = new Map();
+      for (let i = 0; i < recs.length; i++) {
+        if (recs[i] === null) continue;
+        const g = gidOf(recs[i]);
+        if (g !== null) m.set(g, m.has(g) ? -1 : i);
+      }
+      return m;
+    };
+    const byGidB = gids(recsB), byGidS = gids(recsS);
+    let front = [];
+    for (const [g, b] of byGidB) {
+      const s = byGidS.get(g);
+      if (b >= 0 && s !== undefined && s >= 0) { pair(b, s); front.push(b, s); stats.pairs.globalId++; }
+    }
+
+    // 14.2 Pairs through references, in rounds; every proposal of a round is read before any is decided.
+    const propB = new Int32Array(nB), propS = new Int32Array(nS);  // 0 none, partner + 1, or -1 for two partners
+    const ra = [], rb = [];
+    const rounds = (start) => {
+      let pairs = start;
+      while (pairs.length > 0) {
+        const touchedB = [], touchedS = [];
+        const propose = (x, y) => {
+          if (pairB[x] === y) return;
+          const px = propB[x], py = propS[y];
+          if (px === 0) touchedB.push(x);
+          if (py === 0) touchedS.push(y);
+          propB[x] = px === 0 || px === y + 1 ? y + 1 : -1;
+          propS[y] = py === 0 || py === x + 1 ? x + 1 : -1;
+        };
+        const proposeRefs = () => {
+          for (let k = 0; k < ra.length; k++) {
+            const x = at(SB, ra[k]), y = at(SS, rb[k]);
+            if (x >= 0 && y >= 0) propose(x, y);
+          }
+        };
+        for (let k = 0; k < pairs.length; k += 2) {
+          const xb = recsB[pairs[k]], ys = recsS[pairs[k + 1]];
+          const n = maskedEqual(xb, ys, ra, rb);
+          if (n > 0) { proposeRefs(); continue; }
+          if (n === 0) continue;
+          if (xb.charCodeAt(0) === OPEN || ys.charCodeAt(0) === OPEN) continue;
+          const px = splitRecord(xb), py = splitRecord(ys);
+          if (px === null || py === null || upper(px.type) !== upper(py.type) || px.attrs.length !== py.attrs.length) continue;
+          for (let a = 0; a < px.attrs.length; a++) if (maskedEqual(px.attrs[a], py.attrs[a], ra, rb) > 0) proposeRefs();
+        }
+        const next = [];
+        for (const x of touchedB) {
+          const p = propB[x];
+          propB[x] = 0;
+          if (p < 0) { block(blockedB, x, 'base'); continue; }
+          const y = p - 1;
+          if (propS[y] !== x + 1) continue;  // y is named with two partners: blocked below
+          if (pairB[x] >= 0 || pairS[y] >= 0) { stats.contradicted++; continue; }
+          if (blockedB[x] || blockedS[y]) continue;
+          const xb = recsB[x], ys = recsS[y];
+          if (gidOf(xb) !== null || gidOf(ys) !== null || className(xb) !== className(ys)) continue;
+          if (maskedEqual(xb, ys, ra, rb) < 0) continue;
+          pair(x, y);
+          stats.pairs.references++;
+          next.push(x, y);
+        }
+        for (const y of touchedS) { if (propS[y] < 0) block(blockedS, y, 'side'); propS[y] = 0; }
+        pairs = next;
+      }
+    };
+    rounds(front);
+
+    // 14.3 Loose records: nothing in their own file refers to them; paired by a key that is unique in both files.
+    const referenced = (S, recs) => {
+      const r = new Uint8Array(recs.length);
+      for (let i = 0; i < recs.length; i++) {
+        if (recs[i] !== null) forEachRef(recs[i], (id) => { const k = at(S, id); if (k >= 0 && k !== i) r[k] = 1; });
+      }
+      return r;
+    };
+    const refB = referenced(SB, recsB), refS = referenced(SS, recsS);
+    for (;;) {
+      const keysB = new Map(), keysS = new Map();
+      for (let x = 0; x < nB; x++) {
+        const rec = recsB[x];
+        if (rec === null || refB[x] || pairB[x] >= 0 || blockedB[x] || gidOf(rec) !== null) continue;
+        const key = mapRefs(rec, (id) => { const k = at(SB, id); return k >= 0 && pairB[k] >= 0 ? id : '?'; });
+        keysB.set(key, keysB.has(key) ? -1 : x);
+      }
+      for (let y = 0; y < nS; y++) {
+        const rec = recsS[y];
+        if (rec === null || refS[y] || pairS[y] >= 0 || blockedS[y] || gidOf(rec) !== null) continue;
+        const key = mapRefs(rec, (id) => { const k = at(SS, id); return k >= 0 && pairS[k] >= 0 ? SB.ids[pairS[k]] : '?'; });
+        keysS.set(key, keysS.has(key) ? -1 : y);
+      }
+      const found = [];
+      for (const [key, y] of keysS) {
+        const x = keysB.get(key);
+        if (y >= 0 && x !== undefined && x >= 0) { pair(x, y); stats.pairs.loose++; found.push(x, y); }
+      }
+      if (found.length === 0) break;
+      rounds(found);
+    }
+
+    // 14.5 Ids: a paired side record takes its base id, the others new ids above M in ascending order of their ids.
+    let M = Math.max(B.store.maxId, Sd.store.maxId, opt.idFloor > 0 ? Math.floor(opt.idFloor) : 0);
+    for (const g of gB.concat(gS)) M = Math.max(M, g.id, g.value);
+    const inOrder = (S, fn) => {
+      if (S.table !== null) { for (let id = 0; id < S.table.length; id++) { const i = S.table[id]; if (i >= 0 && !hidden(S, i)) fn(i); } }
+      else for (let k = 0; k < S.count; k++) { const i = S.perm === null ? k : S.perm[k]; if (!hidden(S, i)) fn(i); }
+    };
+    const newId = new Float64Array(nS);
+    let next = M;
+    inOrder(SS, (y) => { newId[y] = pairS[y] >= 0 ? SB.ids[pairS[y]] : ++next; });
+    if (next > MAX_ID) throw idRangeError('New ids would have more than 15 digits');
+    for (let y = 0; y < nS; y++) if (recsS[y] !== null && pairS[y] < 0) stats.unpaired.side++;
+    for (let x = 0; x < nB; x++) if (recsB[x] !== null && pairB[x] < 0) stats.unpaired.base++;
+    stats.maxId = next;
+
+    const eol = Sd.eol || SS.eol || '\n', w = createWriter(eol);
+    w.line('ISO-10303-21;');
+    w.line('HEADER;');
+    for (const h of Sd.header) w.line(h + ';');
+    w.line('ENDSEC;');
+    w.line('DATA' + (Sd.dataParams || '') + ';');
+    const write = (y) => w.entity(newId[y], mapRefs(recsS[y], (id) => { const k = at(SS, id); return k < 0 ? undefined : newId[k]; }));
+    inOrder(SB, (x) => { if (pairB[x] >= 0) write(pairB[x]); });
+    inOrder(SS, (y) => { if (pairS[y] < 0) write(y); });
+    w.line('ENDSEC;');
+    w.line('END-ISO-10303-21;');
+    const chunks = w.end();
+    return { text: Sd.bytes ? encodeUtf8(chunks.join('')) : chunks.join(''), stats };
+  }
+
+  root.Ifc3Way = Object.freeze({ version: VERSION, parse, createParser, merge, align, serialize, splitRecord });
 })(typeof globalThis !== 'undefined' ? globalThis : typeof self !== 'undefined' ? self : this);

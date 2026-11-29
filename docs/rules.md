@@ -173,7 +173,7 @@ side) or **added** (on the side, not in base).
 
 This relies on what the whitepaper calls a native IFC application: it keeps the ids of the instances it read, writes
 changes in place, and never gives a new instance the id of a deleted one. Files that were renumbered or re-exported
-cannot be merged with these rules.
+cannot be merged with these rules as they are; 14 can align such a side to base first.
 
 Where an application breaks this, the merge cannot always tell, and two things read as edits:
 
@@ -483,7 +483,8 @@ Matching by id (3) needs both sides to be edits in place of base. A side is not 
 - more than half of the GlobalIds (5.1) that it shares with base begin records at other ids than in base, as after an
   export that numbered everything anew: its value is `rewritten`, section `data` (corpus case 31). Guards (4.4) are not
   counted. A side with half or fewer of them moved is an edit in place: its moved records read as deleted and added
-  (corpus case 43). Records without a GlobalId are not counted at all (3).
+  (corpus case 43). Records without a GlobalId are not counted at all (3). A `rewritten` side can be aligned to base
+  with 14 and merged again.
 
 Each such side gives one conflict of kind `file`, with `id`, `entity`, `attribute`, `attributeName`, `ref`, `base` and
 `deletedBy` `null`, the side's value as above and the other side's `null`. The merge then stops: the conflict list holds only these
@@ -576,7 +577,7 @@ decoded (2.6) and written in UTF-8, except:
 - **UTF-16, and encodings outside 2.7 and 13**: STEP files are ASCII or UTF-8 by the standard, and older ones mostly
   Windows-1252. A file that starts with a UTF-16 byte order mark is a parse error.
 - **Several DATA sections and edition 3 sections** (see 2.1). Renumbered or re-exported files are recognised and
-  refused (9.5), not merged.
+  refused (9.5); the caller can align such a side to base (14) and merge it then.
 
 ## 12. Decisions from ifcmerge's reference results
 
@@ -637,6 +638,11 @@ compares conflicts.
   renumbered; `stats.renumberedSide` names the side, and is `null` when nothing is renumbered. `stats.maxId` is the largest id in the three files and among the new
   ids: the id floor to give the next merge of the same file.
 - `Ifc3Way.serialize(model, {chunks})` writes a model as in 10, as one string or as chunks.
+- `Ifc3Way.align(base, side, options)` aligns a side to base (14). It takes strings, `Uint8Array`s or models, and
+  returns `{text, stats}`: `text` the aligned side (a `Uint8Array` when the side was given as bytes), and `stats`
+  `{pairs: {globalId, references, loose}, unpaired: {base, side}, blocked: {base, side}, contradicted, maxId}` with the
+  counts of 14.1 to 14.5, and `maxId` the largest of `M` (14.5) and the new ids. Options: `idFloor` (default 0) and `encodings` (keys `base` and
+  `side`), as for `merge`. The text is meant for `merge` as that side.
 
 The Python package `ifc3way` has the same functions under Python names, and gives the same bytes, conflicts and
 errors (`test/cross.py` checks that):
@@ -644,7 +650,8 @@ errors (`test/cross.py` checks that):
 - `parse(text)`, `create_parser()` with `push(chunk)` and `end()`, `serialize(model, eol=None)` and
   `merge(base, ours, theirs, *, renumber='ours', set_merge=True, resolve_owner_history=True, partial=False,
   id_floor=0, encodings=None, edition='lowest', strings='keep')`, which returns a dict with the keys `ok`, `text`, `conflicts`, `resolved`, `renumbered` and `stats`.
-  The conflicts are dicts with the fields of 9.1.
+  The conflicts are dicts with the fields of 9.1. `align(base, side, *, id_floor=0, encodings=None)` returns a dict
+  with `text` and `stats` as above.
 - Texts are `bytes` or `str`. Bytes are decoded as 2.6 says and give bytes in UTF-8; a `str` gives a `str`. `merge`
   takes `encodings` as a dict with the same keys and names. There is no `chunks` option, and `create_parser` reads when `end()` is called.
 - A file that does not read raises `ParseError`, with `line`, and in `merge` with `input` (`base`, `ours` or `theirs`).
@@ -656,7 +663,8 @@ errors (`test/cross.py` checks that):
 - `python -m ifc3way base.ifc ours.ifc theirs.ifc merged.ifc` merges files. Options: `--renumber ours|theirs`,
   `--no-set-merge`, `--no-resolve-owner-history`, `--id-floor N`, `--encoding INPUT=NAME` (for example
   `--encoding ours=windows-1250`, once per input), `--edition lowest|latest`, `--strings keep|escapedutf8|rawutf8`,
-  `--partial` and `--report FILE`. Exit code 0:
+  `--align ours|theirs` (that side is aligned to base before the merge, 14, and the report gets `align` with the
+  statistics of 14), `--partial` and `--report FILE`. Exit code 0:
   merged, and `merged.ifc` is written. Exit code 1: conflicts, and `merged.ifc` is left alone, or with `--partial`
   written with every conflict resolved to base. Exit code 2: an input does not read, new ids would pass the largest id
   (4.2, error code `IFC3WAY_RANGE`), or the command is used wrongly (also `--id-floor` above the largest id).
@@ -676,6 +684,71 @@ per entity, typed-array entries for the id, the record's offsets and flags; ids 
 `Int32Array` table (or by binary search when ids are sparse); records are sliced from the source only to compare them;
 the merge keeps one decision byte per base entity; and the writer copies runs of unchanged base lines as whole slices
 of the source when they are already in output form.
+
+## 14. Aligning a side that was written anew
+
+An application that exports a model anew can give every instance another id, and the side then is no edit in place
+of base (3, 9.5). `align(base, side, options)` moves each record of the side that it can show to be a base instance
+to that instance's id, and every other record to a new id, so that the result is an edit in place of base and merges
+by the rules above, unchanged. It runs only when the caller asks for it, typically after `merge` reported the side as
+`rewritten` (9.5). Nothing in the side changes but its ids and its references. The rule is: **two records are paired
+only when they are the same instance by GlobalId, or when all their text but their references is equal and their
+context names them unambiguously.** What cannot be paired becomes, in the merge, a deleted and an added record; where
+the other side touched such a record, 6 and 7 make that a conflict, so a guess never becomes a silent merge.
+
+In this section a record's **masked text** is its text with every reference outside strings written as `#`. Guards
+(4.4) take no part: they are not paired and not written, and their ids and values raise `M` in 14.5.
+
+### 14.1 Rooted pairs
+
+A base record and a side record that begin with the same GlobalId (5.1) are one instance, when that GlobalId begins
+exactly one record in each file (corpus case 56). A GlobalId that begins two or more records in either file pairs none
+of them (corpus case 58). The two records may differ in anything else, also in class: that is the side's change.
+
+### 14.2 Pairs through references
+
+Pairing goes on in rounds. In each round every pair found in the round before (the rooted pairs before the first
+round) proposes pairs for the records it refers to:
+
+- when the masked texts of the two records are equal, their k-th references outside strings are proposed as a pair,
+  for every k;
+- otherwise, when both are simple records with the same type name (in upper case) and the same number of attributes,
+  the same is done for every attribute whose masked texts are equal.
+
+All proposals of a round are read before any is decided, so that the result depends only on the two files and never
+on the order of their records. A proposal `(x, y)` of base record `x` and side record `y` becomes a pair when, in this
+round, no proposal names `x` with another side record and none names `y` with another base record; when neither is
+paired or blocked; when neither begins with a GlobalId; when they have the same class (5.1); and when their masked
+texts are equal. A record that the proposals of a round name with two or more partners is **blocked**: it pairs with
+nothing for the rest of the alignment (corpus case 59). A proposal that names a paired record with another partner
+changes nothing and is counted in `stats.contradicted`. The rounds end when a round finds no pair.
+
+### 14.3 Loose records
+
+A **loose** record begins with no GlobalId, is neither paired nor blocked, and no record of its own file refers to it,
+as styled items and layer assignments often are. Its **key** is its text with every reference outside strings written
+as the id it stands for in base: in base the reference itself when the record it names is paired, in the side the base
+id of the record it names when that is paired, and `?` otherwise. A loose base record and a loose side record with the
+same key are paired when exactly one loose record of each file has that key (corpus case 60). The new pairs then
+propose in rounds as in 14.2, and 14.3 is repeated until it pairs nothing.
+
+### 14.4 Unpaired records
+
+Every record left unpaired stays unpaired: a record whose own text the side changed, such as a moved point, is paired
+only through its GlobalId (corpus case 57). In the merge it reads as a deleted base record and an added side record,
+and the records that refer to it as changed in their references.
+
+### 14.5 Ids and output
+
+A paired side record takes the id of its base record. Every unpaired side record gets a new id: let `M` be the largest
+of the largest id in base, the largest id in the side, the option `idFloor` and, for every guard in the two files, its
+id and its value; the unpaired records, in ascending order of their ids in the side, get `M+1`, `M+2`, ... Every
+reference outside strings to a record of the side is rewritten to that record's new id; a reference to an id that the
+side does not have is left as it is. No new id may pass the largest id of 2.5 (4.2).
+
+The output is the side's header and `DATA` parameters, then the records in ascending order of their new ids, in the
+form of 10.1 with the side's line breaks, in UTF-8; a side given as bytes gives bytes. Strings are written as they
+stand (2.6). The result is the same for the same two files and options, on every platform.
 
 ## Appendix A. Alphabets for scoring encodings
 

@@ -1,0 +1,44 @@
+{
+  "name": "57-align-moved-point",
+  "description": "Ours was exported anew as in case 56 and moves wall 1's point #30; theirs moves the same point elsewhere. A record whose own text changed pairs only through a GlobalId, which a point has not (rules 14.4): ours' point stays unpaired and gets the new id #77, and its placement #31 refers to it. The merge then reads #30 as deleted by ours and changed by theirs, a conflict, never a silent merge of the two moves. The partial output keeps base's point, and ours' placement on its new point.",
+  "expected": "conflict",
+  "conflicts": [
+    {
+      "kind": "delete-modify",
+      "section": "data",
+      "id": 30,
+      "entity": "IFCCARTESIANPOINT",
+      "attribute": null,
+      "attributeName": null,
+      "ref": null,
+      "base": "IFCCARTESIANPOINT((0.,0.,0.))",
+      "ours": null,
+      "theirs": "IFCCARTESIANPOINT((20.,0.,0.))",
+      "deletedBy": "ours",
+      "duplicateIfKept": null
+    }
+  ],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "The case aligns ours to base before the merge (rules 14), which ifcmerge does not do, so it cannot be run on this case as it is meant."
+  },
+  "align": "ours",
+  "alignStats": {
+    "pairs": {
+      "globalId": 17,
+      "references": 49,
+      "loose": 0
+    },
+    "unpaired": {
+      "base": 1,
+      "side": 1
+    },
+    "blocked": {
+      "base": 0,
+      "side": 0
+    },
+    "contradicted": 0,
+    "maxId": 77
+  }
+}

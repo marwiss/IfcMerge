@@ -1,0 +1,29 @@
+{
+  "name": "60-align-loose",
+  "description": "Base has three styled items that nothing refers to: #80 for wall 1's solid, and #81 and #82, two equal ones for wall 2's. Ours was exported anew as in case 56; theirs names the styled item #80. Loose records pair by their text with the references through the pairs (rules 14.3): #80 is the only one of its kind in each file and pairs, so theirs' change lands on it; #81 and #82 are two of a kind and pair with nothing, so ours writes them at the new ids #83 and #84 and the merge reads them as deleted and added.",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "The case aligns ours to base before the merge (rules 14), which ifcmerge does not do, so it cannot be run on this case as it is meant."
+  },
+  "align": "ours",
+  "alignStats": {
+    "pairs": {
+      "globalId": 17,
+      "references": 50,
+      "loose": 1
+    },
+    "unpaired": {
+      "base": 2,
+      "side": 2
+    },
+    "blocked": {
+      "base": 0,
+      "side": 0
+    },
+    "contradicted": 0,
+    "maxId": 84
+  }
+}

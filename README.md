@@ -9,7 +9,8 @@ everything else that both sides changed differently is reported as a structured 
 
 The three files must come from applications that edit IFC in place: they keep the id of every instance they read and
 never give a new instance the id of a deleted one. A file that was exported anew has new ids throughout and cannot be
-merged this way. Where an application swaps the ids of records without a GlobalId, or gives a deleted id to a new
+merged this way as it is; it can first be aligned to base, which moves every record that can be shown to be a base
+instance back to that instance's id (`docs/rules.md` 14). Where an application swaps the ids of records without a GlobalId, or gives a deleted id to a new
 record of the same class, the merge reads that as an edit and cannot tell (`docs/rules.md` 3).
 
 **Status: trial.** This repository tests whether the method works as our own, small, dependency-free code. There are
@@ -52,6 +53,10 @@ short:
   in another schema, gives one conflict on the whole file instead of many. Two records with one GlobalId from
   different sides are a conflict, and a delete-modify conflict says which records would share the GlobalId if the
   changed record were kept. On request the output is written anyway, with every conflict resolved to base.
+- **Aligning a side written anew** (14): records are paired with base by GlobalId, then through the references of
+  paired records when all their other text is equal, then loose records by their text; a record named with two
+  partners pairs with none, and a record whose own text changed stays unpaired, so that the merge reads it as deleted
+  and added and a guess never becomes a silent merge. The result is an edit in place of base that merges as usual.
 - **Output** (10): canonical records, one per line, in ascending id order, with base's line breaks, in UTF-8. The
   output follows the lowest edition of ISO 10303-21 among the inputs, so that every program that reads them reads it;
   below edition 3, raw characters in strings are written as `\X2\…\X0\`. On request the output gets the latest
@@ -73,13 +78,13 @@ What IFC Three-Way Merge adds to the method:
 - **Two versions with one behaviour**: a dependency-free JavaScript library for browsers and Web Workers, and a Python
   package with a command line that works as a git merge driver. A cross-check runs both on the corpus and on random
   cases and requires the same bytes, conflicts and errors.
-- **A written contract and a corpus**: the rules in `docs/rules.md` and 55 cases with expected results, most of them
+- **A written contract and a corpus**: the rules in `docs/rules.md` and 60 cases with expected results, most of them
   with ifcmerge's own result next to ours.
 - **A conflict report for a program to show and resolve**: attribute names from the schema, who deleted what, the
   records a kept change would duplicate a GlobalId with, resolved conflicts listed apart, and an optional partial
   output with every conflict resolved to base.
 - **Safeguards for files that are no edit in place**: one conflict for a side written anew or in another schema, and
-  conflicts for GlobalIds that change or are duplicated.
+  conflicts for GlobalIds that change or are duplicated; a side written anew can be aligned to base and merged then.
 - **Ids**: an id floor from the caller, guards for STEP ids, identical additions written once, and a limit on ids.
 - **Text and numbers by value**: encodings decided per file, strings compared decoded and in NFC, numbers and
   references by value, and output in the lowest edition of ISO 10303-21 among the inputs.
@@ -110,7 +115,7 @@ compare.
 | `docs/rules.md` | the merge rules, complete enough to implement from; section 12 has the decisions taken from ifcmerge's reference results, section 13 the interfaces |
 | `src/ifc3way.js` | the JavaScript version: a classic script (no modules, no DOM) for browsers, Web Workers and Node's `vm`; one global `Ifc3Way` with `parse`, `createParser`, `merge` and `serialize` |
 | `python/` | the Python version: the package `ifc3way` (Python 3.10 or later, standard library only) with `parse`, `create_parser`, `merge` and `serialize`, and a command line |
-| `corpus/` | 55 cases with `base.ifc`, `ours.ifc`, `theirs.ifc`, `case.json`, the expected result (`expected.ifc`, or `partial.ifc` for the partial output of a case that fails) and ifcmerge's reference result; see `corpus/README.md` |
+| `corpus/` | 60 cases with `base.ifc`, `ours.ifc`, `theirs.ifc`, `case.json`, the expected result (`expected.ifc`, or `partial.ifc` for the partial output of a case that fails) and ifcmerge's reference result; see `corpus/README.md` |
 | `bin/ifc3way.js` | the command line for Node, which loads `src/ifc3way.js` |
 | `test/` | the test runners, the cross-check of the two versions, the corpus generator and the timing scripts |
 | `CHANGELOG.md` | each release: whether `src/ifc3way.js` changed since the previous tag, its SHA-256 and what changed for a caller |
@@ -146,10 +151,12 @@ r = ifc3way.merge(base, ours, theirs, renumber='ours')  # bytes or str in, the s
 
 ```
 python -m ifc3way base.ifc ours.ifc theirs.ifc merged.ifc [--report report.json] [--encoding ours=windows-1250]
-                  [--edition lowest|latest] [--strings keep|escapedutf8|rawutf8]
+                  [--edition lowest|latest] [--strings keep|escapedutf8|rawutf8] [--align ours|theirs]
 ```
 
-The command exits with 0 when the files merged, 1 on conflicts (the merged file is then not written, unless
+`--align ours` aligns ours to base before the merge, for a side that was exported anew (`r = ifc3way.align(base,
+side)` in Python, `Ifc3Way.align(base, side)` in JavaScript, gives the aligned text and the counts of pairs). The
+command exits with 0 when the files merged, 1 on conflicts (the merged file is then not written, unless
 `--partial` is given) and 2 when an input does not read. The report, the same object as above without the text, goes
 to standard output or to the file of `--report`. The arguments have the order of a git merge driver, and
 `merged.ifc` may be the same file as `ours.ifc`.

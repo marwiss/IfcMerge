@@ -1,0 +1,29 @@
+{
+  "name": "56-align-written-anew",
+  "description": "Ours was exported anew: every id is reversed within the same ids, and it renames wall 1; theirs renames wall 2. Merged as it is, ours is a conflict on the whole file (rules 9.5, case 31). Aligned to base first (rules 14), every record of ours pairs with its base record, through its GlobalId or through the references of a paired record, and both renames merge at base's ids.",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "The case aligns ours to base before the merge (rules 14), which ifcmerge does not do, so it cannot be run on this case as it is meant."
+  },
+  "align": "ours",
+  "alignStats": {
+    "pairs": {
+      "globalId": 17,
+      "references": 50,
+      "loose": 0
+    },
+    "unpaired": {
+      "base": 0,
+      "side": 0
+    },
+    "blocked": {
+      "base": 0,
+      "side": 0
+    },
+    "contradicted": 0,
+    "maxId": 76
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "name": "59-align-blocked",
+  "description": "Ours was exported anew as in case 56 and writes the shared direction #12 as two copies: wall 2's placement #41 refers to a copy of its own. The records that refer to #12 then propose it with two different records of ours, so #12 is blocked and pairs with neither (rules 14.2): both copies get new ids, #801 for wall 2's and #802 for the other, and the records that refer to them change only in their references. Theirs renames wall 3, and the merge takes both sides.",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "The case aligns ours to base before the merge (rules 14), which ifcmerge does not do, so it cannot be run on this case as it is meant."
+  },
+  "align": "ours",
+  "alignStats": {
+    "pairs": {
+      "globalId": 17,
+      "references": 49,
+      "loose": 0
+    },
+    "unpaired": {
+      "base": 1,
+      "side": 2
+    },
+    "blocked": {
+      "base": 1,
+      "side": 0
+    },
+    "contradicted": 0,
+    "maxId": 802
+  }
+}

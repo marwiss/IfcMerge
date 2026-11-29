@@ -503,7 +503,7 @@ def cli_check(node: str, tmp: Path) -> int:
     for d in sorted(x for x in CORPUS.iterdir() if (x / 'case.json').exists()):
         info = json.loads((d / 'case.json').read_text('utf-8'))
         files = [str(d / f'{k}.ifc') for k in ('base', 'ours', 'theirs')]
-        options = cli_arguments(info.get('options') or {})
+        options = cli_arguments(info.get('options') or {}) + (['--align', info['align']] if info.get('align') else [])
         jobs.append((d.name, files, options))
         if info['expected'] == 'conflict':
             jobs.append((d.name + ' --partial', files, options + ['--partial']))
@@ -555,13 +555,22 @@ def cli_check(node: str, tmp: Path) -> int:
 def python_result(job):
     read = lambda key: Path(job[key]).read_bytes()
     try:
-        r = M.merge(read('base'), read('ours'), read('theirs'), **{OPTIONS[k]: v for k, v in job['options'].items()})
+        files = {'ours': read('ours'), 'theirs': read('theirs')}
+        aligned = None
+        if job.get('align'):  # that side aligned to base first (rules 14)
+            a = M.align(read('base'), files[job['align']], id_floor=job['options'].get('idFloor', 0))
+            files[job['align']], aligned = a['text'], a['stats']
+            job['aligned_text'] = a['text']
+        r = M.merge(read('base'), files['ours'], files['theirs'], **{OPTIONS[k]: v for k, v in job['options'].items()})
     except M.ParseError as e:
         return {'error': {'code': e.code, 'message': str(e), 'line': e.line, 'input': e.input}}, None
     stats = dict(r['stats'])
     del stats['ms']
-    return {'ok': r['ok'], 'text': r['text'] is not None, 'conflicts': r['conflicts'], 'resolved': r['resolved'],
-            'renumbered': r['renumbered'], 'stats': stats}, r['text']
+    out = {'ok': r['ok'], 'text': r['text'] is not None, 'conflicts': r['conflicts'], 'resolved': r['resolved'],
+           'renumbered': r['renumbered'], 'stats': stats}
+    if aligned is not None:
+        out['align'] = aligned
+    return out, r['text']
 
 
 def main() -> int:
@@ -583,8 +592,11 @@ def main() -> int:
         folders = sorted(d for d in CORPUS.iterdir() if (d / 'case.json').exists())
         for d in folders:
             paths = {k: str(d / (k + '.ifc')) for k in ('base', 'ours', 'theirs')}
+            info = json.loads((d / 'case.json').read_text('utf-8'))
             for options in variants:
                 jobs.append({'name': d.name + ' ' + json.dumps(options), **paths, 'options': options})
+            for side in ('ours', 'theirs'):  # every corpus side aligned to base (rules 14), also one that needs nothing
+                jobs.append({'name': f'{d.name} aligned {side}', **paths, 'options': {}, 'align': side})
             swapped = {'base': paths['base'], 'ours': paths['theirs'], 'theirs': paths['ours']}
             for options in ({}, {'renumber': 'theirs', 'partial': True}):
                 jobs.append({'name': d.name + ' swapped ' + json.dumps(options), **swapped, 'options': options})
@@ -597,7 +609,10 @@ def main() -> int:
             for key, text in zip(('base', 'ours', 'theirs'), texts):
                 paths[key] = str(tmp / f'r{n}.{key}.ifc')
                 Path(paths[key]).write_bytes(text)
-            jobs.append({'name': f'random {n} (seed {args.seed}) ' + json.dumps(options), **paths, 'options': options})
+            job = {'name': f'random {n} (seed {args.seed}) ' + json.dumps(options), **paths, 'options': options}
+            if rng.random() < 0.3:
+                job['align'] = rng.choice(['ours', 'theirs'])
+            jobs.append(job)
         (tmp / 'jobs.json').write_text(json.dumps(jobs), 'utf-8')
         p = subprocess.run([node, str(ROOT / 'test' / 'cross.js'), str(tmp / 'jobs.json'), str(tmp)],
                            capture_output=True, text=True, encoding='utf-8')
@@ -607,6 +622,7 @@ def main() -> int:
         js = json.loads((tmp / 'results.json').read_text('utf-8'))
         failures = named = kept = 0
         kinds, both, encodings, reencoded, edited, forms = {}, 0, {}, 0, 0, {}
+        al = {'sides': 0, 'globalId': 0, 'references': 0, 'loose': 0, 'unpaired': 0, 'blocked': 0}
         seen = {'merged': 0, 'conflicts': 0, 'partial': 0, 'error': 0, 'renumbered': 0, 'resolved': 0, 'setMerges': 0}
         for i, job in enumerate(jobs):
             py, text = python_result(job)
@@ -614,6 +630,8 @@ def main() -> int:
             diff = [k for k in sorted(set(py) | set(a)) if py.get(k) != a.get(k)]
             if not diff and text is not None and (tmp / f'{i}.js.ifc').read_bytes() != text:
                 diff = ['the bytes of the text']
+            if not diff and 'aligned_text' in job and (tmp / f'{i}.js.aligned.ifc').read_bytes() != job['aligned_text']:
+                diff = ['the bytes of the aligned side']
             if diff:
                 failures += 1
                 if failures <= 10:
@@ -641,6 +659,12 @@ def main() -> int:
             reencoded += 1 if py['stats']['reencoded'] else 0
             form = job['options'].get('strings', 'keep') + ' ' + job['options'].get('edition', 'lowest')
             forms[form] = forms.get(form, 0) + 1
+            if 'align' in py:
+                al['sides'] += 1
+                for k in ('globalId', 'references', 'loose'):
+                    al[k] += py['align']['pairs'][k]
+                al['unpaired'] += py['align']['unpaired']['side']
+                al['blocked'] += py['align']['blocked']['base'] + py['align']['blocked']['side']
             edited += 1 if py['stats']['edition'] not in (None, '2;1') else 0
         print(f'{len(jobs)} merges ({corpus_jobs} from the corpus, {args.count} random with seed {args.seed}): '
               f'{seen["merged"]} merged, {seen["conflicts"]} failed on conflicts, {seen["partial"]} partial, '
@@ -650,6 +674,8 @@ def main() -> int:
               + f'; {named} with an attribute name, {kept} with duplicateIfKept, {both} deleted by both')
         print('inputs by encoding: ' + ', '.join(f'{k} {n}' for k, n in sorted(encodings.items()))
               + f'; {reencoded} merges with strings written again, {edited} of another edition than 2;1')
+        print(f"aligned sides: {al['sides']}, pairs by GlobalId {al['globalId']}, through references {al['references']}, "
+              f"loose {al['loose']}; {al['unpaired']} side records unpaired, {al['blocked']} blocked")
         print('merges by strings and edition: ' + ', '.join(f'{k} {n}' for k, n in sorted(forms.items())))
         print(f'{failures} differences between JavaScript and Python')
         failures += cli_check(node, tmp)

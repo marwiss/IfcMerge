@@ -1064,6 +1064,107 @@ add({
   }
 });
 
+// A side written anew, with every id reversed within the same ids (the smallest becomes the largest), as an export that
+// numbers everything in another order; references move along. Rules 14 aligns it to base before the merge.
+function rewrittenAnew(m) {
+  const ids = Array.from(m.e.keys()).sort((a, b) => a - b), to = new Map(ids.map((id, i) => [id, ids[ids.length - 1 - i]]));
+  const move = (rec) => rec.replace(/#(\d+)/g, (s, n) => '#' + (to.has(Number(n)) ? to.get(Number(n)) : n));
+  return { header: m.header.slice(), e: new Map(ids.map((id) => [to.get(id), move(m.e.get(id))])) };
+}
+
+add({
+  name: '56-align-written-anew',
+  align: 'ours',
+  alignStats: { pairs: { globalId: 17, references: 50, loose: 0 }, unpaired: { base: 0, side: 0 }, blocked: { base: 0, side: 0 }, contradicted: 0, maxId: 76 },
+  description: 'Ours was exported anew: every id is reversed within the same ids, and it renames wall 1; theirs renames wall 2. Merged as it is, ours is a conflict on the whole file (rules 9.5, case 31). Aligned to base first (rules 14), every record of ours pairs with its base record, through its GlobalId or through the references of a paired record, and both renames merge at base\'s ids.',
+  build(base) {
+    const edited = clone(base), theirs = clone(base), exp = clone(base);
+    setAttr(edited, 39, 2, "'Wall 1b'");
+    setAttr(theirs, 49, 2, "'Wall 2b'");
+    setAttr(exp, 39, 2, "'Wall 1b'");
+    setAttr(exp, 49, 2, "'Wall 2b'");
+    return { ours: rewrittenAnew(edited), theirs, expected: exp };
+  }
+});
+
+add({
+  name: '57-align-moved-point',
+  align: 'ours',
+  alignStats: { pairs: { globalId: 17, references: 49, loose: 0 }, unpaired: { base: 1, side: 1 }, blocked: { base: 0, side: 0 }, contradicted: 0, maxId: 77 },
+  description: 'Ours was exported anew as in case 56 and moves wall 1\'s point #30; theirs moves the same point elsewhere. A record whose own text changed pairs only through a GlobalId, which a point has not (rules 14.4): ours\' point stays unpaired and gets the new id #77, and its placement #31 refers to it. The merge then reads #30 as deleted by ours and changed by theirs, a conflict, never a silent merge of the two moves. The partial output keeps base\'s point, and ours\' placement on its new point.',
+  build(base) {
+    const edited = clone(base), theirs = clone(base);
+    edited.e.set(30, 'IFCCARTESIANPOINT((10.,0.,0.))');
+    theirs.e.set(30, 'IFCCARTESIANPOINT((20.,0.,0.))');
+    const part = clone(base);
+    part.e.set(31, 'IFCAXIS2PLACEMENT3D(#77,#12,#13)');
+    part.e.set(77, 'IFCCARTESIANPOINT((10.,0.,0.))');
+    return { ours: rewrittenAnew(edited), theirs, partial: part,
+      conflicts: [conflict('delete-modify', 30, 'IFCCARTESIANPOINT', null, base.e.get(30), null, theirs.e.get(30))] };
+  }
+});
+
+add({
+  name: '58-align-duplicate-globalid',
+  align: 'ours',
+  alignStats: { pairs: { globalId: 15, references: 47, loose: 0 }, unpaired: { base: 5, side: 5 }, blocked: { base: 0, side: 0 }, contradicted: 0, maxId: 81 },
+  description: 'Ours was exported anew as in case 56 and gives the space\'s property set #75 the GlobalId of the wall\'s property set #72, so that one GlobalId begins two records in ours; theirs renames wall 3. A GlobalId that begins two records in a file pairs none of them (rules 14.1), and their properties, which only they refer to, stay unpaired too: ours\' five records get new ids #77 to #81 in ascending order of their ids in ours, and the two relationships refer to them. The duplicate was ours\' own, so the merge leaves it alone (rules 9.6).',
+  build(base) {
+    const edited = clone(base), theirs = clone(base), exp = clone(base);
+    setAttr(edited, 75, 0, "'" + guid(14) + "'");
+    setAttr(theirs, 59, 2, "'Wall 3b'");
+    // In ours the reversed ids put #75 first, then #74, #72, #71 and #70.
+    del(exp, 70, 72);
+    del(exp, 74, 75);
+    exp.e.set(77, base.e.get(75).replace(guid(16), guid(14)).replace('#74', '#78'));
+    exp.e.set(78, base.e.get(74));
+    exp.e.set(79, base.e.get(72).replace('(#70,#71)', '(#81,#80)'));
+    exp.e.set(80, base.e.get(71));
+    exp.e.set(81, base.e.get(70));
+    setAttr(exp, 73, 5, '#79');
+    setAttr(exp, 76, 5, '#77');
+    setAttr(exp, 59, 2, "'Wall 3b'");
+    return { ours: rewrittenAnew(edited), theirs, expected: exp };
+  }
+});
+
+add({
+  name: '59-align-blocked',
+  align: 'ours',
+  alignStats: { pairs: { globalId: 17, references: 49, loose: 0 }, unpaired: { base: 1, side: 2 }, blocked: { base: 1, side: 0 }, contradicted: 0, maxId: 802 },
+  description: 'Ours was exported anew as in case 56 and writes the shared direction #12 as two copies: wall 2\'s placement #41 refers to a copy of its own. The records that refer to #12 then propose it with two different records of ours, so #12 is blocked and pairs with neither (rules 14.2): both copies get new ids, #801 for wall 2\'s and #802 for the other, and the records that refer to them change only in their references. Theirs renames wall 3, and the merge takes both sides.',
+  build(base) {
+    const edited = clone(base), theirs = clone(base), exp = clone(base);
+    edited.e.set(800, 'IFCDIRECTION((0.,0.,1.))');
+    edited.e.set(41, 'IFCAXIS2PLACEMENT3D(#40,#800,#13)');
+    setAttr(theirs, 59, 2, "'Wall 3b'");
+    del(exp, 12);
+    for (const id of [14, 31, 36, 46, 51, 56]) exp.e.set(id, base.e.get(id).replace('#12', '#802'));
+    exp.e.set(41, 'IFCAXIS2PLACEMENT3D(#40,#801,#13)');
+    exp.e.set(801, 'IFCDIRECTION((0.,0.,1.))');
+    exp.e.set(802, 'IFCDIRECTION((0.,0.,1.))');
+    setAttr(exp, 59, 2, "'Wall 3b'");
+    return { ours: rewrittenAnew(edited), theirs, expected: exp };
+  }
+});
+
+add({
+  name: '60-align-loose',
+  align: 'ours',
+  alignStats: { pairs: { globalId: 17, references: 50, loose: 1 }, unpaired: { base: 2, side: 2 }, blocked: { base: 0, side: 0 }, contradicted: 0, maxId: 84 },
+  description: 'Base has three styled items that nothing refers to: #80 for wall 1\'s solid, and #81 and #82, two equal ones for wall 2\'s. Ours was exported anew as in case 56; theirs names the styled item #80. Loose records pair by their text with the references through the pairs (rules 14.3): #80 is the only one of its kind in each file and pairs, so theirs\' change lands on it; #81 and #82 are two of a kind and pair with nothing, so ours writes them at the new ids #83 and #84 and the merge reads them as deleted and added.',
+  build(base) {
+    for (const [id, rec] of [[80, 'IFCSTYLEDITEM(#36,(),$)'], [81, 'IFCSTYLEDITEM(#46,(),$)'], [82, 'IFCSTYLEDITEM(#46,(),$)']]) base.e.set(id, rec);
+    const theirs = clone(base), exp = clone(base);
+    theirs.e.set(80, "IFCSTYLEDITEM(#36,(),'Styled')");
+    exp.e.set(80, "IFCSTYLEDITEM(#36,(),'Styled')");
+    del(exp, 81, 82);
+    exp.e.set(83, 'IFCSTYLEDITEM(#46,(),$)');
+    exp.e.set(84, 'IFCSTYLEDITEM(#46,(),$)');
+    return { base, ours: rewrittenAnew(base), theirs, expected: exp };
+  }
+});
+
 // What ifcmerge does with each case, as its reference results show (corpus/README.md), and why we differ where we do.
 const IFCMERGE = {
   '09-renumber-references': 'ifcmerge also rewrites #77 inside a string (\'Next to #77\' becomes \'Next to #86\'). Strings are data and are never rewritten (rules 4.3).',
@@ -1097,7 +1198,9 @@ const NO_REFERENCE = {
   '22-id-floor': 'ifcmerge has no id floor, so it cannot be run on this case as it is meant.',
   '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.',
   ...Object.fromEntries(['53-edition-latest', '54-strings-escapedutf8', '55-strings-rawutf8'].map((n) =>
-    [n, 'ifcmerge has no choice of the edition or of the form of strings, so it cannot be run on this case as it is meant.']))
+    [n, 'ifcmerge has no choice of the edition or of the form of strings, so it cannot be run on this case as it is meant.'])),
+  ...Object.fromEntries(['56-align-written-anew', '57-align-moved-point', '58-align-duplicate-globalid', '59-align-blocked', '60-align-loose'].map((n) =>
+    [n, 'The case aligns ours to base before the merge (rules 14), which ifcmerge does not do, so it cannot be run on this case as it is meant.']))
 };
 
 fs.mkdirSync(OUT, { recursive: true });
@@ -1117,6 +1220,8 @@ for (const c of cases) {
   if (r.resolved) info.resolved = r.resolved;
   Object.assign(info, { renumbered: c.renumbered || [], ifcmerge });
   if (c.options) info.options = c.options;
+  // align: the side aligned to base before the merge, and alignStats what align reports (rules 14).
+  if (c.align) { info.align = c.align; info.alignStats = c.alignStats; }
   // What the result says of the inputs' encodings, the output's edition and the strings written again (rules 13);
   // forms: values written in other forms, which the checks of merge(base, x, base) = x do not cover.
   if (c.stats) info.stats = c.stats;

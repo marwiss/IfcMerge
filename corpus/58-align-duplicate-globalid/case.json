@@ -1,0 +1,29 @@
+{
+  "name": "58-align-duplicate-globalid",
+  "description": "Ours was exported anew as in case 56 and gives the space's property set #75 the GlobalId of the wall's property set #72, so that one GlobalId begins two records in ours; theirs renames wall 3. A GlobalId that begins two records in a file pairs none of them (rules 14.1), and their properties, which only they refer to, stay unpaired too: ours' five records get new ids #77 to #81 in ascending order of their ids in ours, and the two relationships refer to them. The duplicate was ours' own, so the merge leaves it alone (rules 9.6).",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "The case aligns ours to base before the merge (rules 14), which ifcmerge does not do, so it cannot be run on this case as it is meant."
+  },
+  "align": "ours",
+  "alignStats": {
+    "pairs": {
+      "globalId": 15,
+      "references": 47,
+      "loose": 0
+    },
+    "unpaired": {
+      "base": 5,
+      "side": 5
+    },
+    "blocked": {
+      "base": 0,
+      "side": 0
+    },
+    "contradicted": 0,
+    "maxId": 81
+  }
+}

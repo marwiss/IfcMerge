@@ -26,12 +26,22 @@ const jobs = JSON.parse(fs.readFileSync(jobsFile, 'utf8'));
 const results = jobs.map((job, i) => {
   const read = (f) => fs.readFileSync(f);
   try {
-    const r = M.merge(read(job.base), read(job.ours), read(job.theirs), job.options || {});
+    const files = { ours: read(job.ours), theirs: read(job.theirs) };
+    let aligned = null;
+    if (job.align) {  // that side aligned to base first (rules 14)
+      const a = M.align(read(job.base), files[job.align], { idFloor: (job.options || {}).idFloor });
+      fs.writeFileSync(path.join(outDir, i + '.js.aligned.ifc'), a.text);
+      files[job.align] = a.text;
+      aligned = a.stats;
+    }
+    const r = M.merge(read(job.base), files.ours, files.theirs, job.options || {});
     if (r.text !== null) fs.writeFileSync(path.join(outDir, i + '.js.ifc'), r.text);
     const stats = Object.assign({}, r.stats);
     delete stats.ms;
-    return { ok: r.ok, text: r.text !== null, conflicts: r.conflicts, resolved: r.resolved, renumbered: r.renumbered,
+    const out = { ok: r.ok, text: r.text !== null, conflicts: r.conflicts, resolved: r.resolved, renumbered: r.renumbered,
       stats };
+    if (aligned !== null) out.align = aligned;
+    return out;
   } catch (e) {
     if (e.code !== 'IFC3WAY_PARSE') throw e;
     return { error: { code: e.code, message: e.message, line: e.line, input: e.input || null } };

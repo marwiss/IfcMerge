@@ -178,6 +178,9 @@ def lookup(S: Model, ids) -> 'map':
         t = S.table
         top = max(ids) if len(ids) else 0
         if top >= len(t):
+            if top > 4 * len(t) + 1048576:  # ids far above the table: look them up one by one
+                n = len(t)
+                return map(lambda i: t[i] if i < n else -1, ids)
             t = t + array('i', [-1]) * (top + 1 - len(t))
         return map(t.__getitem__, ids)
     return map(S.index.get, ids, repeat(-1))
@@ -3650,3 +3653,212 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
                    'serialize': round((t3 - t2) * 1000)},
         },
     }
+
+
+# ------------------------------------------------------------------------------------------------ align
+
+_MASK_TOKENS = re.compile(rb"'[^']*'|#([0-9]+)")
+
+
+def _masked(rec: bytes):
+    """A record's masked text (rules 14), with every reference outside strings written as `#`, and its references in
+    order."""
+    refs = []
+
+    def repl(m):
+        if m.group(1) is None:
+            return m.group(0)
+        refs.append(int(m.group(1)))
+        return b'#\0'
+
+    return _MASK_TOKENS.sub(repl, rec), refs
+
+
+def _map_refs(rec: bytes, fn) -> bytes:
+    """The record with every reference outside strings written as fn(id) (bytes); a reference stays where fn gives
+    None."""
+    if b'#' not in rec:
+        return rec
+
+    def repl(m):
+        if m.group(1) is None:
+            return m.group(0)
+        to = fn(int(m.group(1)))
+        return m.group(0) if to is None else b'#' + to
+
+    return _MASK_TOKENS.sub(repl, rec)
+
+
+def align(base, side, *, id_floor: int = 0, encodings=None) -> dict:
+    """Aligns a side that was written anew to base (rules 14): each side record that can be shown to be a base
+    instance moves to that instance's id, every other one to a new id above all ids. Returns {'text', 'stats'}; text
+    is bytes, or str when the side was given as str."""
+    if id_floor > MAX_ID:
+        raise IdRangeError(f'id_floor must be at most {MAX_ID}')
+    enc = encodings or {}
+    B, Sd = parse_input(base, 'base', enc.get('base')), parse_input(side, 'side', enc.get('side'))
+    gB, gS = guards_of(B), guards_of(Sd)
+    SB, SS = _hide_guards(B, gB), _hide_guards(Sd, gS)
+    nB, nS = SB.count, SS.count
+    skipB, skipS = SB.skip or (), SS.skip or ()
+    recsB = [None if i in skipB else rec_at(SB, i) for i in range(nB)]
+    recsS = [None if i in skipS else rec_at(SS, i) for i in range(nS)]
+
+    def at(S, skip, id_):
+        i = index_of(S, id_)
+        return -1 if i < 0 or i in skip else i
+
+    pairB, pairS = [-1] * nB, [-1] * nS
+    blockedB, blockedS = bytearray(nB), bytearray(nS)
+    stats = {'pairs': {'globalId': 0, 'references': 0, 'loose': 0}, 'unpaired': {'base': 0, 'side': 0},
+             'blocked': {'base': 0, 'side': 0}, 'contradicted': 0, 'maxId': 0}
+
+    def block(blocked, i, key):
+        if not blocked[i]:
+            blocked[i] = 1
+            stats['blocked'][key] += 1
+
+    # 14.1 Rooted pairs: a GlobalId that begins exactly one record in each file.
+    def gids(recs):
+        m = {}
+        for i, rec in enumerate(recs):
+            if rec is not None:
+                g = gid_of(rec)
+                if g is not None:
+                    m[g] = -1 if g in m else i
+        return m
+
+    by_gid_s = gids(recsS)
+    front = []
+    for g, b in gids(recsB).items():
+        s = by_gid_s.get(g)
+        if b >= 0 and s is not None and s >= 0:
+            pairB[b], pairS[s] = s, b
+            front += (b, s)
+            stats['pairs']['globalId'] += 1
+
+    # 14.2 Pairs through references, in rounds; every proposal of a round is read before any is decided.
+    def rounds(pairs):
+        while pairs:
+            propB, propS = {}, {}  # index -> partner, or -1 when named with two partners
+
+            def propose_refs(ra, rb):
+                for x_id, y_id in zip(ra, rb):
+                    x, y = at(SB, skipB, x_id), at(SS, skipS, y_id)
+                    if x < 0 or y < 0 or pairB[x] == y:
+                        continue
+                    px, py = propB.get(x), propS.get(y)
+                    propB[x] = y if px is None or px == y else -1
+                    propS[y] = x if py is None or py == x else -1
+
+            for k in range(0, len(pairs), 2):
+                xb, ys = recsB[pairs[k]], recsS[pairs[k + 1]]
+                mx, ra = _masked(xb)
+                my, rb = _masked(ys)
+                if mx == my:
+                    propose_refs(ra, rb)
+                    continue
+                if xb[:1] == b'(' or ys[:1] == b'(':
+                    continue
+                px, py = split_record(xb), split_record(ys)
+                if px is None or py is None or px[0].upper() != py[0].upper() or len(px[1]) != len(py[1]):
+                    continue
+                for ax, ay in zip(px[1], py[1]):
+                    max_, rax = _masked(ax)
+                    may, ray = _masked(ay)
+                    if max_ == may and rax:
+                        propose_refs(rax, ray)
+            nxt = []
+            for x, y in propB.items():
+                if y < 0:
+                    block(blockedB, x, 'base')
+                    continue
+                if propS[y] != x:
+                    continue  # y is named with two partners: blocked below
+                if pairB[x] >= 0 or pairS[y] >= 0:
+                    stats['contradicted'] += 1
+                    continue
+                if blockedB[x] or blockedS[y]:
+                    continue
+                xb, ys = recsB[x], recsS[y]
+                if gid_of(xb) is not None or gid_of(ys) is not None or class_name(xb) != class_name(ys):
+                    continue
+                if _masked(xb)[0] != _masked(ys)[0]:
+                    continue
+                pairB[x], pairS[y] = y, x
+                stats['pairs']['references'] += 1
+                nxt += (x, y)
+            for y, x in propS.items():
+                if x < 0:
+                    block(blockedS, y, 'side')
+            pairs = nxt
+
+    rounds(front)
+
+    # 14.3 Loose records: nothing in their own file refers to them; paired by a key that is unique in both files.
+    def referenced(S, skip, recs):
+        r = bytearray(len(recs))
+        for i, rec in enumerate(recs):
+            if rec is not None and b'#' in rec:
+                for m in _MASK_TOKENS.finditer(rec):
+                    if m.group(1) is not None:
+                        k = at(S, skip, int(m.group(1)))
+                        if k >= 0 and k != i:
+                            r[k] = 1
+        return r
+
+    refB, refS = referenced(SB, skipB, recsB), referenced(SS, skipS, recsS)
+    while True:
+        keysB, keysS = {}, {}
+        for x, rec in enumerate(recsB):
+            if rec is None or refB[x] or pairB[x] >= 0 or blockedB[x] or gid_of(rec) is not None:
+                continue
+            key = _map_refs(rec, lambda id_: b'%d' % id_ if (k := at(SB, skipB, id_)) >= 0 and pairB[k] >= 0 else b'?')
+            keysB[key] = -1 if key in keysB else x
+        for y, rec in enumerate(recsS):
+            if rec is None or refS[y] or pairS[y] >= 0 or blockedS[y] or gid_of(rec) is not None:
+                continue
+            key = _map_refs(rec, lambda id_: b'%d' % SB.ids[pairS[k]] if (k := at(SS, skipS, id_)) >= 0 and pairS[k] >= 0
+                            else b'?')
+            keysS[key] = -1 if key in keysS else y
+        found = []
+        for key, y in keysS.items():
+            x = keysB.get(key)
+            if y >= 0 and x is not None and x >= 0:
+                pairB[x], pairS[y] = y, x
+                stats['pairs']['loose'] += 1
+                found += (x, y)
+        if not found:
+            break
+        rounds(found)
+
+    # 14.5 Ids: a paired side record takes its base id, the others new ids above M in ascending order of their ids.
+    top = max(B.max_id, Sd.max_id, id_floor if id_floor > 0 else 0)
+    for g in gB + gS:
+        top = max(top, g[1], g[2])
+    new_id = [0] * nS
+    nxt_id = top
+    for y in _in_id_order(SS):
+        if y in skipS:
+            continue
+        if pairS[y] >= 0:
+            new_id[y] = SB.ids[pairS[y]]
+        else:
+            nxt_id += 1
+            new_id[y] = nxt_id
+    if nxt_id > MAX_ID:
+        raise IdRangeError('New ids would have more than 15 digits')
+    stats['unpaired']['side'] = sum(1 for y in range(nS) if recsS[y] is not None and pairS[y] < 0)
+    stats['unpaired']['base'] = sum(1 for x in range(nB) if recsB[x] is not None and pairB[x] < 0)
+    stats['maxId'] = nxt_id
+
+    def moved(id_):
+        k = at(SS, skipS, id_)
+        return None if k < 0 else b'%d' % new_id[k]
+
+    body = [b'#%d=%s;' % (new_id[pairB[x]], _map_refs(recsS[pairB[x]], moved))
+            for x in _in_id_order(SB) if x not in skipB and pairB[x] >= 0]
+    body += [b'#%d=%s;' % (new_id[y], _map_refs(recsS[y], moved))
+             for y in _in_id_order(SS) if y not in skipS and pairS[y] < 0]
+    text = _write(Sd.header, Sd.data_params, Sd.eol, body)
+    return {'text': text.decode('utf-8', 'surrogateescape') if Sd.is_text else text, 'stats': stats}
