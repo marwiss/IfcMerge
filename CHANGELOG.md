@@ -7,7 +7,18 @@ can be kept without comparing files. The same text goes into the notes of the ta
 
 ## Unreleased
 
-- `src/ifcmerge.js`: unchanged since 0.4.0.
+- `src/ifcmerge.js`: changed since 0.4.0.
+- Fix (both versions, `docs/rules.md` 2.5, 4.2): an entity id has at most 15 digits after any leading zeros. A larger
+  one is a parse error in both versions. Before, JavaScript wrote ids above 2^53 wrong without a word, and Python
+  stopped with `OverflowError` above 2^63, so the command line exited with code 1 instead of 2. An id floor above the
+  limit, and new ids that would pass it, raise `RangeError` in JavaScript and `ValueError` in Python; the command line
+  exits with code 2 (error code `IFCMERGE_RANGE`). A hand-built model with other ids raises the same. The form of the
+  result is unchanged.
+- Rules 3 and 9.5 state a limit of the method: a side that swaps or gives out again the ids of records without a
+  GlobalId is read as an edit (behaviour unchanged).
+- The corpus has 44 cases (new: 43, a side with some elements written anew at other ids, and 44, ids swapped between
+  records without a GlobalId).
+- Tests: the cross-check also uses ids near the 15-digit limit, an id floor near it, and ids past it in damaged files.
 
 ## 0.4.0 (2026-11-29)
 

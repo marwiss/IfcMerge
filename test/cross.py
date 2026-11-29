@@ -245,7 +245,7 @@ def write_step(model, rng, style) -> str:
 def damage(text: str, rng, eol: str) -> str:
     """The text made unreadable in one of the ways that rules 2 name."""
     end = text.rfind('ENDSEC;')
-    kind = rng.randrange(6)
+    kind = rng.randrange(7)
     if kind == 0:
         first = text.find('#', text.find('DATA;'))
         return text[:end] + text[first:text.find(';', first) + 1] + eol + text[end:]
@@ -257,15 +257,22 @@ def damage(text: str, rng, eol: str) -> str:
         return text[:text.rfind('END-ISO-10303-21;')]
     if kind == 4:
         return text[:end] + 'ENDSEC;' + eol + 'DATA;' + eol + text[end:]
-    return text[:end] + 'FOO;' + eol + text[end:]
+    if kind == 5:
+        return text[:end] + 'FOO;' + eol + text[end:]
+    return text[:end] + '#' + str(10 ** rng.randrange(15, 30) + 1) + '=IFCA($);' + eol + text[end:]  # over 15 digits
 
 
 def random_case(rng, bases):
     """One random case: (base, ours, theirs) as texts, and the options in the JavaScript spelling."""
     src = M.parse(rng.choice(bases))
     model = {'header': [h.decode('utf-8') for h in src.header], 'entities': dict(src.entities.items())}
-    if rng.random() < 0.12:  # sparse ids: the lookup by search instead of the dense table
+    r = rng.random()
+    if r < 0.12:  # sparse ids: the lookup by search instead of the dense table
         f = lambda i: i * 100003 + 7
+        model['entities'] = {f(i): map_refs(r, f) for i, r in model['entities'].items()}
+    elif r < 0.16:  # ids up to near the largest id of 15 digits (rules 2.5)
+        step = (10 ** 15 - 10 ** 7) // (max(model['entities']) + 1)
+        f = lambda i: i * step + 7
         model['entities'] = {f(i): map_refs(r, f) for i, r in model['entities'].items()}
     odd = None
     if rng.random() < 0.15:  # a relationship or property set in base with its type name in another letter case
@@ -316,7 +323,7 @@ def random_case(rng, bases):
     if rng.random() < 0.15:
         options['resolveOwnerHistory'] = False
     if rng.random() < 0.2:
-        options['idFloor'] = rng.choice([0, 1, top - 1, top + 2, top + 1000, 10 ** 12])
+        options['idFloor'] = rng.choice([0, 1, top - 1, top + 2, top + 1000, 10 ** 12, 10 ** 15 - 10 ** 6])
     return texts, options
 
 

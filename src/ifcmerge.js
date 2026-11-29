@@ -27,6 +27,8 @@
   const BASE = 0, OURS = 1, THEIRS = 2, STRING = 3, DELETED = 4, EXCLUDED = 5;
 
   const CHUNK = 1 << 20;
+  // The largest id, 15 digits, which every implementation holds exactly (rules 2.5).
+  const MAX_ID = 999999999999999;
 
   /** @returns {Error} a parse error that names the line. */
   function parseError(message, line) {
@@ -170,6 +172,7 @@
       flags: new Uint8Array(n), dirty: null, table: null, perm: null, count: n, eol: null, maxId: 0 };
     let i = 0, pos = 0;
     for (const [id, rec] of m.entities) {
+      if (!(Number.isInteger(id) && id >= 0 && id <= MAX_ID)) throw new RangeError('Entity ids must be whole numbers from 0 to ' + MAX_ID);
       S.ids[i] = id; S.starts[i] = pos; S.ends[i] = pos + rec.length;
       pos += rec.length + 1;
       parts.push(rec);
@@ -221,6 +224,7 @@
         id = id * 10 + (c - 48);
       }
       const digits = k - s - 1;
+      if (id > MAX_ID) throw parseError('Entity id has more than 15 digits', lineAt(text, s, curLine));
       let rs = 0, re = 0, canon = null, flag = 0;
       if (digits > 0 && !dirtyStmt && text.charCodeAt(k) === EQUALS) {
         rs = k + 1;
@@ -2031,6 +2035,7 @@
    */
   function merge(baseIn, oursIn, theirsIn, options) {
     const opt = options || {};
+    if (opt.idFloor > MAX_ID) throw new RangeError('idFloor must be at most ' + MAX_ID);
     const t0 = now();
     const B = asModel(baseIn, 'base'), O = asModel(oursIn, 'ours'), T = asModel(theirsIn, 'theirs');
     const t1 = now();
@@ -2153,6 +2158,7 @@
       map = new Map();
       const ids = Float64Array.from(addedR.filter((j) => collision || indexOf(SK, SR.ids[j]) < 0), (j) => SR.ids[j]).sort();
       let next = Math.max(SB.maxId, SK.maxId, idFloor, guardFloor) + 1;
+      if (next - 1 + ids.length > MAX_ID) throw new RangeError('New ids would have more than 15 digits');
       for (const id of ids) map.set(id, next++);
       topId = Math.max(topId, next - 1);
     }

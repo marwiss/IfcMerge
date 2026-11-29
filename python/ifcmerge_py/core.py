@@ -36,6 +36,7 @@ BASE, OURS, THEIRS, STRING, DELETED, EXCLUDED = range(6)
 
 # Whitespace is every byte with code 32 or lower (rules 2.2).
 WHITESPACE = bytes(range(33))
+MAX_ID = 999_999_999_999_999  # the largest id, 15 digits, which every implementation holds exactly (rules 2.5)
 
 
 class ParseError(ValueError):
@@ -227,6 +228,8 @@ class EntityView(Mapping):
 def from_map(m: dict) -> Model:
     """A model from a hand-built {'header': [...], 'entities': {id: record}} dict (str or bytes)."""
     enc = lambda v: v.encode('utf-8') if isinstance(v, str) else v
+    if not all(isinstance(i, int) and 0 <= i <= MAX_ID for i in m['entities']):
+        raise ValueError(f'Entity ids must be whole numbers from 0 to {MAX_ID}')
     ids = array('q', m['entities'].keys())
     stmts = [b'#%d=%s;' % (i, enc(r)) for i, r in m['entities'].items()]
     model = Model([enc(h) for h in m['header']], enc(m.get('data_params', b'')), enc(m.get('eol', b'\n')), stmts, ids, True)
@@ -236,7 +239,7 @@ def from_map(m: dict) -> Model:
 # ------------------------------------------------------------------------------------------------ parser
 
 _REC = rb"[A-Za-z0-9_]*\([^;'/\x00-\x20]*(?:'[^']*'[^;'/\x00-\x20]*)*\)"
-_STMT = re.compile(rb"[\x00-\x20]*(#([1-9][0-9]*|0)=" + _REC + rb";)")
+_STMT = re.compile(rb"[\x00-\x20]*(#([1-9][0-9]{0,14}|0)=" + _REC + rb";)")
 
 
 _FAST_PIECE = 32 << 20
@@ -410,6 +413,8 @@ def _entity(data, s, e, dirty, stmts, ids, line_at):
         k += 1
     digits = k - s - 1
     id_ = int(data[s + 1:k]) if digits else 0
+    if id_ > MAX_ID:
+        raise ParseError('Entity id has more than 15 digits', line_at(s))
     if digits > 0 and not dirty and data[k] == EQUALS:
         rec = data[k + 1:e]
     else:
@@ -2032,6 +2037,8 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
     when base was given as str, and None when the merge fails (unless partial); renumbered is the list of pairs
     [old id, new id], in ascending order.
     """
+    if id_floor > MAX_ID:
+        raise ValueError(f'id_floor must be at most {MAX_ID}')
     t0 = time.perf_counter()
     B, O, T = parse_input(base, 'base'), parse_input(ours, 'ours'), parse_input(theirs, 'theirs')
     share_statements(O, B)
@@ -2187,6 +2194,8 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
         map_ = {}
         moving = sorted(SR.ids[j] for j in added_r if collision or index_of(SK, SR.ids[j]) < 0)
         nxt = max(B.max_id, SK.max_id, int(id_floor), guard_floor) + 1
+        if nxt - 1 + len(moving) > MAX_ID:
+            raise ValueError('New ids would have more than 15 digits')
         for id_ in moving:
             map_[id_] = nxt
             nxt += 1

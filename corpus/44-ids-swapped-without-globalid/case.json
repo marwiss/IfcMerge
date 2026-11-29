@@ -1,0 +1,11 @@
+{
+  "name": "44-ids-swapped-without-globalid",
+  "description": "A limit of the method (rules 3): ours swaps the ids of the two points that place wall 1 (#30) and wall 2 (#40), with the placements that use them (#31, #41), so its model means what base means. Theirs adds wall 4 (#77-#79) on a placement at #30, wall 1's point in base. Points have no GlobalId, so nothing shows that ours renumbered them (rules 9.5), and the swap reads as four changed records. The merge takes them with theirs' addition, without a conflict, and wall 4 ends up at wall 2's point. The same happens when an application gives a deleted id to a new record of the same class. Guards (rules 4.4) and the id floor (4.2) are the protection.",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "The reference result is not yet made."
+  }
+}

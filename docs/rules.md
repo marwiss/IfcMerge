@@ -74,6 +74,9 @@ As a consequence, formatting differences (line breaks, indentation, spaces after
   error. Writers do not use leading zeros. An instance name with leading zeros (`#007=`) names the same id as the one
   without them, and the output never has them (`#7=`). References inside records are compared as written, so `#007`
   and `#7` in an attribute are two different values, though both refer to instance 7 (4.3, 7).
+- An id is at most 999999999999999: 15 digits after any leading zeros. Every implementation holds such an id exactly
+  (a JavaScript number holds whole numbers exactly up to 2^53), so a larger id is an error. References are not
+  checked against the limit: a reference with more digits names no instance.
 - A **simple record** is `TYPE(attr0,attr1,...)`. Its attributes are found by splitting the text between the first
   `(` and the final `)` at commas that are at nesting depth 0 and outside strings. `TYPE()` has no attributes.
 - A **complex record** starts with `(` (for example `(IFCA(...)IFCB(...))`). It is compared as a whole value and
@@ -99,6 +102,18 @@ This relies on what the whitepaper calls a native IFC application: it keeps the 
 changes in place, and never gives a new instance the id of a deleted one. Files that were renumbered or re-exported
 cannot be merged with these rules.
 
+Where an application breaks this, the merge cannot always tell, and two things read as edits:
+
+- **Ids swapped between records of the same class without a GlobalId**, for example two points: the swap reads as
+  changed records, and a reference that the other side adds to one of the ids ends up on the other record, without a
+  conflict (corpus case 44).
+- **A deleted id given to a new record of the same class**, as some applications do with the largest ids once those
+  records are deleted: the new record reads as a change of the old one.
+
+9.5 counts only records with a GlobalId, which in large models are few, and a class change is seen only by 5.1. The
+protection is outside the merge: a guard in the file (4.4), the id floor of a caller that keeps track of ids (4.2), or
+a history that knows which application wrote each version.
+
 ## 4. Added entities and renumbering
 
 ### 4.1 Collision
@@ -121,6 +136,8 @@ also the side whose value wins where 5.5 resolves a conflict.
 - New ids: let `M` be the largest of: the largest id in base, the largest id in the side that keeps its ids, the id
   floor, and for every guard (4.4) in the three files its id and its value. The renumbered ids, sorted in ascending
   numeric order, get `M+1`, `M+2`, ... in that order.
+- No new id may pass the largest id of 2.5, and no id floor either. Otherwise the merge does not run: JavaScript
+  throws a `RangeError`, Python raises a `ValueError`, and the command line exits with code 2 (13).
 - The **id floor** is the option `idFloor` (default 0): the largest id that any earlier version of the file has had,
   for a caller that keeps track of it. An application that edits in place never gives a new instance the id of a
   deleted one (3), and with the floor the merge does not either: without it, a new id can be one that a version before
@@ -386,7 +403,8 @@ Matching by id (3) needs both sides to be edits in place of base. A side is not 
 - its `FILE_SCHEMA` record differs from base's (8): its value is `schema`, section `header`; or
 - more than half of the GlobalIds (5.1) that it shares with base begin records at other ids than in base, as after an
   export that numbered everything anew: its value is `rewritten`, section `data` (corpus case 31). Guards (4.4) are not
-  counted.
+  counted. A side with half or fewer of them moved is an edit in place: its moved records read as deleted and added
+  (corpus case 43). Records without a GlobalId are not counted at all (3).
 
 Each such side gives one conflict of kind `file`, with `id`, `entity`, `attribute`, `attributeName`, `ref`, `base` and
 `deletedBy` `null`, the side's value as above and the other side's `null`. The merge then stops: the conflict list holds only these
@@ -470,7 +488,9 @@ compares conflicts.
   `forEach`) from id to canonical record, and `store` the internal index (see below).
 - `IfcMerge.createParser()` returns `{push(chunk), end()}` for reading a file in pieces; `end()` returns the model.
 - `IfcMerge.merge(base, ours, theirs, options)` takes texts or models (also hand-built `{header, entities: Map}`)
-  and returns `{ok, text, conflicts, resolved, renumbered, stats}`. Options: `renumber` (`"ours"` default, or
+  and returns `{ok, text, conflicts, resolved, renumbered, stats}`. In a hand-built model the ids are whole numbers
+  from 0 to the largest id of 2.5; other ids, an `idFloor` above that id, and new ids that would pass it (4.2) throw a
+  `RangeError`. Options: `renumber` (`"ours"` default, or
   `"theirs"`), `setMerge` (default true), `resolveOwnerHistory` (default true), `partial` (default false), `idFloor`
   (default 0, see 4.2), `chunks` (default false: when true, the output comes as `chunks`, an array of strings to write
   in turn or to pass to a Blob, and `text` is null).
@@ -490,10 +510,13 @@ errors (`test/cross.py` checks that):
 - Texts are `bytes` or `str`. Bytes are merged as they are, whatever their encoding, and give bytes; a `str` gives a
   `str`. There is no `chunks` option, and `create_parser` reads when `end()` is called.
 - A file that does not read raises `ParseError`, with `line`, and in `merge` with `input` (`base`, `ours` or `theirs`).
+  Where JavaScript throws a `RangeError` (ids in a hand-built model, the id floor, new ids), Python raises a
+  `ValueError` that is not a `ParseError`.
 - `python -m ifcmerge_py base.ifc ours.ifc theirs.ifc merged.ifc` merges files. Options: `--renumber ours|theirs`,
   `--no-set-merge`, `--no-resolve-owner-history`, `--id-floor N`, `--partial` and `--report FILE`. Exit code 0:
   merged, and `merged.ifc` is written. Exit code 1: conflicts, and `merged.ifc` is left alone, or with `--partial`
-  written with every conflict resolved to base. Exit code 2: an input does not read, or the command is used wrongly.
+  written with every conflict resolved to base. Exit code 2: an input does not read, new ids would pass the largest id
+  (4.2, error code `IFCMERGE_RANGE`), or the command is used wrongly (also `--id-floor` above the largest id).
   The report is written as JSON to standard output, or to the file of `--report`: `{"ok", "conflicts", "resolved",
   "renumbered", "stats", "version"}`, or for exit code 2 `{"ok": false, "error": {"code", "input", "line",
   "message"}}`. Every input is read before anything is written, and `merged.ifc` is replaced in one step, so it may be

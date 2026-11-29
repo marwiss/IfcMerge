@@ -1,0 +1,11 @@
+{
+  "name": "43-partly-renumbered",
+  "description": "Theirs writes the walls, the space and the property sets anew at ids 100 higher (#130-#162 and #170-#176), as a tool that writes some elements anew, with every reference to them moved along; ours renames the project and the storey. Of the 17 GlobalIds that theirs shares with base, 8 sit at other ids: not more than half, so theirs is still an edit in place (rules 9.5). Its moved records read as deleted and added, and the merge takes them with ours' changes. A ninth moved GlobalId would make it a conflict on the whole file, as in case 31.",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "The reference result is not yet made."
+  }
+}

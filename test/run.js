@@ -303,6 +303,22 @@ function parserChecks() {
   check('sparse ids: merge, sorted output and renumbering', sm.ok && sm.text === sx, firstDiff(sm.text, sx));
   throws('sparse ids: duplicate', file('#9000000=IFCA($);\n#3=IFCB($);\n#9000000=IFCC($);'), /Duplicate entity id #9000000/);
 
+  // Ids have at most 15 digits, so that both versions hold them exactly (rules 2.5, 4.2).
+  const big = 999999999999999, raised = (fn) => { try { fn(); return null; } catch (e) { return e; } };
+  throws('id with 16 digits', file('#1000000000000000=IFCA($);'), /Entity id has more than 15 digits/);
+  throws('id with 25 digits', file('#1234567890123456789012345=IFCA($);'), /Entity id has more than 15 digits/);
+  check('id with 15 digits', M.parse(file('#' + big + '=IFCA($);')).entities.get(big) === 'IFCA($)');
+  check('id with leading zeros past 15 digits', M.parse(file('#0000000000000000007=IFCA($);')).entities.get(7) === 'IFCA($)');
+  const lb = file('#1=IFCA($);'), lo = file('#1=IFCA($);\n#2=IFCB($);'), lt = file('#1=IFCA($);\n#2=IFCC($);');
+  const near = M.merge(lb, lo, lt, { idFloor: big - 9 });
+  check('new ids up to 15 digits', near.ok && near.text.indexOf('#' + (big - 8) + '=IFCB($);') > 0, near.text);
+  const over = raised(() => M.merge(lb, lo, lt, { idFloor: big }));
+  check('new ids past 15 digits', over !== null && over.name === 'RangeError' && /New ids would have more than 15 digits/.test(over.message), String(over));
+  const floor = raised(() => M.merge(lb, lo, lt, { idFloor: big + 1 }));
+  check('id floor past 15 digits', floor !== null && floor.name === 'RangeError' && /idFloor must be at most 999999999999999/.test(floor.message), String(floor));
+  const handBig = raised(() => M.merge({ header: M.parse(lb).header, entities: new Map([[2 ** 60, 'IFCA()']]) }, lb, lb));
+  check('hand-built id past 15 digits', handBig !== null && handBig.name === 'RangeError', String(handBig));
+
   // A hand-built model with a Map of records is accepted.
   const hand = { header: M.parse(sb).header, entities: new Map([[2, 'IFCB()'], [1, 'IFCA(#2)']]), dataParams: '', eol: '\n' };
   check('hand-built model', M.serialize(hand) === file('#1=IFCA(#2);\n#2=IFCB();') && M.merge(hand, hand, hand).text === M.serialize(hand));

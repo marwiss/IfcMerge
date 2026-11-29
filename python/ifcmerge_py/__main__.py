@@ -22,7 +22,7 @@ import os
 import sys
 import tempfile
 
-from .core import VERSION, ParseError, merge, parse_input, share_statements
+from .core import MAX_ID, VERSION, ParseError, merge, parse_input, share_statements
 
 EXIT_MERGED, EXIT_CONFLICTS, EXIT_ERROR = 0, 1, 2
 
@@ -45,7 +45,10 @@ def _arguments(argv):
                    help='write the merged file also when there are conflicts, each resolved to base (exit code 1)')
     p.add_argument('--report', metavar='FILE', help='write the JSON report to FILE instead of standard output')
     p.add_argument('--version', action='version', version=VERSION)
-    return p.parse_args(argv)
+    args = p.parse_args(argv)
+    if args.id_floor > MAX_ID:
+        p.error(f'--id-floor must be at most {MAX_ID}')
+    return args
 
 
 def _write_atomically(path: str, data: bytes) -> None:
@@ -96,9 +99,12 @@ def main(argv=None) -> int:
         except ParseError as e:
             return _fail(args, e.code, str(e), e.input, e.line)
         del text
-    r = merge(*models, renumber=args.renumber, set_merge=not args.no_set_merge,
-              resolve_owner_history=not args.no_resolve_owner_history, partial=args.partial,
-              id_floor=args.id_floor)
+    try:
+        r = merge(*models, renumber=args.renumber, set_merge=not args.no_set_merge,
+                  resolve_owner_history=not args.no_resolve_owner_history, partial=args.partial,
+                  id_floor=args.id_floor)
+    except ValueError as e:  # new ids beyond the largest id (rules 4.2)
+        return _fail(args, 'IFCMERGE_RANGE', str(e))
     del models
     try:
         if r['text'] is not None:

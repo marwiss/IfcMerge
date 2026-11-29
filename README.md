@@ -9,12 +9,13 @@ everything else that both sides changed differently is reported as a structured 
 
 The three files must come from applications that edit IFC in place: they keep the id of every instance they read and
 never give a new instance the id of a deleted one. A file that was exported anew has new ids throughout and cannot be
-merged this way.
+merged this way. Where an application swaps the ids of records without a GlobalId, or gives a deleted id to a new
+record of the same class, the merge reads that as an edit and cannot tell (`docs/rules.md` 3).
 
 **Status: trial.** This repository tests whether the method works as our own, small, dependency-free code. There are
 two versions with the same behaviour, JavaScript for the browser and Python for a server, written from the same rules
 and checked against the same corpus and against each other. The corpus has been run through ifcmerge as a black box:
-of the 38 cases it has been run on, 21 agree with it and 17 differ on purpose, each with its reason.
+of the 40 cases it has been run on, 23 agree with it and 17 differ on purpose, each with its reason.
 
 ## Contents
 
@@ -23,7 +24,7 @@ of the 38 cases it has been run on, 21 agree with it and 17 differ on purpose, e
 | `docs/rules.md` | the merge rules, complete enough to implement from; section 12 has the decisions taken from ifcmerge's reference results, section 13 the interfaces |
 | `src/ifcmerge.js` | the JavaScript version: a classic script (no modules, no DOM) for browsers, Web Workers and Node's `vm`; one global `IfcMerge` with `parse`, `createParser`, `merge` and `serialize` |
 | `python/` | the Python version: the package `ifcmerge_py` (Python 3.10 or later, standard library only) with `parse`, `create_parser`, `merge` and `serialize`, and a command line |
-| `corpus/` | 40 cases with `base.ifc`, `ours.ifc`, `theirs.ifc`, `case.json`, the expected result (`expected.ifc`, or `partial.ifc` for the partial output of a case that fails) and ifcmerge's reference result; see `corpus/README.md` |
+| `corpus/` | 44 cases with `base.ifc`, `ours.ifc`, `theirs.ifc`, `case.json`, the expected result (`expected.ifc`, or `partial.ifc` for the partial output of a case that fails) and ifcmerge's reference result; see `corpus/README.md` |
 | `test/` | the test runners, the cross-check of the two versions, the corpus generator and the timing scripts |
 | `CHANGELOG.md` | each release: whether `src/ifcmerge.js` changed since the previous tag, its SHA-256 and what changed for a caller |
 | `LICENSE` | the GNU Affero General Public License v3.0; `python/LICENSE` is the same text for the package |

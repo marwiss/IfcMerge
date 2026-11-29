@@ -424,6 +424,51 @@ def parser_checks():
     throws('sparse ids: duplicate', file('#9000000=IFCA($);\n#3=IFCB($);\n#9000000=IFCC($);'),
            r'Duplicate entity id #9000000')
 
+    # Ids have at most 15 digits, so that both versions hold them exactly (rules 2.5, 4.2).
+    big = 999999999999999
+
+    def raised(fn):
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001 - the check looks at what was raised
+            return e
+        return None
+
+    throws('id with 16 digits', file('#1000000000000000=IFCA($);'), r'Entity id has more than 15 digits')
+    throws('id with 25 digits', file('#1234567890123456789012345=IFCA($);'), r'Entity id has more than 15 digits')
+    check('id with 15 digits', M.parse(file(f'#{big}=IFCA($);')).entities.get(big) == 'IFCA($)')
+    check('id with leading zeros past 15 digits',
+          M.parse(file('#0000000000000000007=IFCA($);')).entities.get(7) == 'IFCA($)')
+    lb, lo, lt = file('#1=IFCA($);'), file('#1=IFCA($);\n#2=IFCB($);'), file('#1=IFCA($);\n#2=IFCC($);')
+    near = M.merge(lb, lo, lt, id_floor=big - 9)
+    check('new ids up to 15 digits', near['ok'] and near['text'].find(f'#{big - 8}=IFCB($);') > 0, near['text'])
+    over = raised(lambda: M.merge(lb, lo, lt, id_floor=big))
+    check('new ids past 15 digits', isinstance(over, ValueError)
+          and 'New ids would have more than 15 digits' in str(over), repr(over))
+    floor = raised(lambda: M.merge(lb, lo, lt, id_floor=big + 1))
+    check('id floor past 15 digits', isinstance(floor, ValueError)
+          and 'id_floor must be at most 999999999999999' in str(floor), repr(floor))
+    hand_big = raised(lambda: M.merge({'header': M.parse(lb).header, 'entities': {2 ** 70: 'IFCA()'}}, lb, lb))
+    check('hand-built id past 15 digits', isinstance(hand_big, ValueError) and not isinstance(hand_big, M.ParseError),
+          repr(hand_big))
+    with tempfile.TemporaryDirectory() as tmp:
+        names = []
+        for name, text in (('base', lb), ('ours', lo), ('theirs', lt)):
+            (Path(tmp) / f'{name}.ifc').write_text(text, 'utf-8')
+            names.append(str(Path(tmp) / f'{name}.ifc'))
+        out, report = Path(tmp) / 'merged.ifc', Path(tmp) / 'report.json'
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            try:
+                code = cli(names + [str(out), '--id-floor', str(big + 1)])
+            except SystemExit as e:
+                code = e.code
+        check('command line: id floor past 15 digits', code == 2, f'exit {code}')
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            code = cli(names + [str(out), '--id-floor', str(big), '--report', str(report)])
+        rep = json.loads(report.read_text('utf-8')) if report.exists() else {}
+        check('command line: new ids past 15 digits', code == 2 and not out.exists()
+              and rep.get('error', {}).get('code') == 'IFCMERGE_RANGE', f'exit {code} {rep}')
+
     # A hand-built model with a dict of records is accepted.
     hand = {'header': M.parse(sb).header, 'entities': {2: 'IFCB()', 1: 'IFCA(#2)'}, 'data_params': '', 'eol': '\n'}
     check('hand-built model', M.serialize(hand) == file('#1=IFCA(#2);\n#2=IFCB();')

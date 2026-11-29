@@ -822,6 +822,45 @@ add({
   }
 });
 
+add({
+  name: '43-partly-renumbered',
+  description: 'Theirs writes the walls, the space and the property sets anew at ids 100 higher (#130-#162 and #170-#176), as a tool that writes some elements anew, with every reference to them moved along; ours renames the project and the storey. Of the 17 GlobalIds that theirs shares with base, 8 sit at other ids: not more than half, so theirs is still an edit in place (rules 9.5). Its moved records read as deleted and added, and the merge takes them with ours\' changes. A ninth moved GlobalId would make it a conflict on the whole file, as in case 31.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base);
+    setAttr(ours, 17, 2, "'Corpus project b'");
+    setAttr(ours, 25, 2, "'Ground floor b'");
+    const moving = (id) => (id >= 30 && id <= 59) || id === 61 || id === 62 || (id >= 70 && id <= 76);
+    const up = (rec) => rec.replace(/#(\d+)/g, (m, n) => '#' + (moving(Number(n)) ? Number(n) + 100 : n));
+    theirs.e = new Map(Array.from(theirs.e, ([id, rec]) => [moving(id) ? id + 100 : id, up(rec)]));
+    const exp = clone(theirs);
+    setAttr(exp, 17, 2, "'Corpus project b'");
+    setAttr(exp, 25, 2, "'Ground floor b'");
+    return { ours, theirs, expected: exp };
+  }
+});
+
+add({
+  name: '44-ids-swapped-without-globalid',
+  description: 'A limit of the method (rules 3): ours swaps the ids of the two points that place wall 1 (#30) and wall 2 (#40), with the placements that use them (#31, #41), so its model means what base means. Theirs adds wall 4 (#77-#79) on a placement at #30, wall 1\'s point in base. Points have no GlobalId, so nothing shows that ours renumbered them (rules 9.5), and the swap reads as four changed records. The merge takes them with theirs\' addition, without a conflict, and wall 4 ends up at wall 2\'s point. The same happens when an application gives a deleted id to a new record of the same class. Guards (rules 4.4) and the id floor (4.2) are the protection.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base);
+    ours.e.set(30, base.e.get(40));
+    ours.e.set(40, base.e.get(30));
+    ours.e.set(31, 'IFCAXIS2PLACEMENT3D(#40,#12,#13)');
+    ours.e.set(41, 'IFCAXIS2PLACEMENT3D(#30,#12,#13)');
+    const wall4 = (m) => {
+      m.e.set(77, 'IFCAXIS2PLACEMENT3D(#30,#12,#13)');
+      m.e.set(78, 'IFCLOCALPLACEMENT(#24,#77)');
+      m.e.set(79, `IFCWALL('${guid(18)}',#5,'Wall 4',$,$,#78,#38,$,.STANDARD.)`);
+      setAttr(m, 60, 4, '(#39,#49,#59,#79)');
+    };
+    wall4(theirs);
+    const exp = clone(ours);
+    wall4(exp);
+    return { ours, theirs, expected: exp };
+  }
+});
+
 // What ifcmerge does with each case, as its reference results show (corpus/README.md), and why we differ where we do.
 const IFCMERGE = {
   '09-renumber-references': 'ifcmerge also rewrites #77 inside a string (\'Next to #77\' becomes \'Next to #86\'). Strings are data and are never rewritten (rules 4.3).',
@@ -845,7 +884,9 @@ const IFCMERGE = {
 // Cases without a reference result from ifcmerge, and why.
 const NO_REFERENCE = {
   '22-id-floor': 'ifcmerge has no id floor, so it cannot be run on this case as it is meant.',
-  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.'
+  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.',
+  '43-partly-renumbered': 'The reference result is not yet made.',
+  '44-ids-swapped-without-globalid': 'The reference result is not yet made.'
 };
 
 fs.mkdirSync(OUT, { recursive: true });
