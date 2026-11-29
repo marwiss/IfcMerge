@@ -1027,6 +1027,7 @@ const IFCMERGE = {
   '34-duplicate-globalid': 'ifcmerge merges and writes both walls with the same GlobalId, which is not valid IFC. Two records from different sides with one GlobalId are a conflict (rules 9.6).',
   '35-nests-ifc2x3': 'ifcmerge fails on the members of the nesting relationship. In IFC2X3 IfcRelNests.RelatedObjects is a SET, a membership set, so the two additions merge (rules 5.4).',
   '37-complex-quantity': 'ifcmerge fails on the quantities of the physical complex quantity. HasQuantities is a membership set in the schema, so the two additions merge (rules 5.4).',
+  '50-equal-in-other-forms': 'ifcmerge compares values as they are written, so the two sides\' equal changes in other forms (V\\X\\E4gg 3 and V\\S\\dgg 3, 3000. and 3.E3) are two attribute conflicts. Values compare in their normalized form, and equal changes are written in the fixed form (rules 2.8, 5.2, 10.3).',
   '39-header-conflict': 'ifcmerge merges and writes base\'s header, as in case 11, so both sides\' view definitions are dropped without a word. Two different changes to one header attribute are a conflict (rules 8).'
 };
 // Cases without a reference result from ifcmerge, and why.
@@ -1034,7 +1035,7 @@ const NO_REFERENCE = {
   '22-id-floor': 'ifcmerge has no id floor, so it cannot be run on this case as it is meant.',
   '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.',
   ...Object.fromEntries(['45-escape-forms', '46-windows-1252', '47-nfc-nfd', '48-number-forms', '49-lowest-edition',
-    '50-equal-in-other-forms', '51-windows-1250', '52-windows-1251'].map((n) => [n, 'The reference result is not yet made.']))
+    '51-windows-1250', '52-windows-1251'].map((n) => [n, 'The reference result is not yet made.']))
 };
 
 fs.mkdirSync(OUT, { recursive: true });

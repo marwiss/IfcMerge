@@ -5,8 +5,8 @@
   "conflicts": [],
   "renumbered": [],
   "ifcmerge": {
-    "agrees": null,
-    "reason": "The reference result is not yet made."
+    "agrees": false,
+    "reason": "ifcmerge compares values as they are written, so the two sides' equal changes in other forms (V\\X\\E4gg 3 and V\\S\\dgg 3, 3000. and 3.E3) are two attribute conflicts. Values compare in their normalized form, and equal changes are written in the fixed form (rules 2.8, 5.2, 10.3)."
   },
   "stats": {
     "encodings": {

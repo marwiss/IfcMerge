@@ -1,0 +1,33 @@
+1
+{
+  "conflicts": [
+    {
+      "attribute_index": 4,
+      "base_value": "2500.",
+      "entity_class": "IFCEXTRUDEDAREASOLID",
+      "entity_id": 56,
+      "local_value": "3000.",
+      "message": "Attribute conflict in both local and remote (prioritising remote)",
+      "original_local_id": 56,
+      "original_remote_id": 56,
+      "remote_value": "3.E3",
+      "selected_value": "3.E3",
+      "type": "attribute_conflict"
+    },
+    {
+      "attribute_index": 3,
+      "base_value": "'Wall 3'",
+      "entity_class": "IFCWALL",
+      "entity_id": 59,
+      "local_value": "'V\\X\\E4gg 3'",
+      "message": "Attribute conflict in both local and remote (prioritising remote)",
+      "original_local_id": 59,
+      "original_remote_id": 59,
+      "remote_value": "'V\\S\\dgg 3'",
+      "selected_value": "'V\\S\\dgg 3'",
+      "type": "attribute_conflict"
+    }
+  ],
+  "message": "Merge failed due to conflicts",
+  "status": "failed"
+}
