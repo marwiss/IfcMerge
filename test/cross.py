@@ -32,7 +32,8 @@ sys.path.insert(0, str(ROOT / 'python'))
 import ifc3way as M  # noqa: E402
 
 OPTIONS = {'renumber': 'renumber', 'setMerge': 'set_merge', 'resolveOwnerHistory': 'resolve_owner_history',
-           'partial': 'partial', 'idFloor': 'id_floor', 'encodings': 'encodings'}
+           'partial': 'partial', 'idFloor': 'id_floor', 'encodings': 'encodings', 'edition': 'edition',
+           'strings': 'strings'}
 
 # ---------------------------------------------------------------------------------------------------- records
 
@@ -443,6 +444,10 @@ def random_case(rng, bases):
         options['idFloor'] = rng.choice([0, 1, top - 1, top + 2, top + 1000, 10 ** 12, 10 ** 15 - 10 ** 6])
     if given:
         options['encodings'] = given
+    if rng.random() < 0.2:
+        options['edition'] = rng.choice(['lowest', 'latest'])
+    if rng.random() < 0.3:
+        options['strings'] = rng.choice(['keep', 'escapedutf8', 'rawutf8'])
     return texts, options
 
 
@@ -470,11 +475,12 @@ def main() -> int:
     if node is None:
         print('node is not on the path')
         return 2
-    tmp = Path(tempfile.mkdtemp(prefix='ifcmerge-cross-'))
+    tmp = Path(tempfile.mkdtemp(prefix='ifc3way-cross-'))
     try:
         jobs = []
         variants = [{}, {'partial': True}, {'renumber': 'theirs'}, {'setMerge': False}, {'resolveOwnerHistory': False},
-                    {'idFloor': 1000}]
+                    {'idFloor': 1000}, {'edition': 'latest'}, {'strings': 'escapedutf8'}, {'strings': 'rawutf8'},
+                    {'edition': 'latest', 'strings': 'escapedutf8'}]
         folders = sorted(d for d in CORPUS.iterdir() if (d / 'case.json').exists())
         for d in folders:
             paths = {k: str(d / (k + '.ifc')) for k in ('base', 'ours', 'theirs')}
@@ -501,7 +507,7 @@ def main() -> int:
             return 2
         js = json.loads((tmp / 'results.json').read_text('utf-8'))
         failures = named = kept = 0
-        kinds, both, encodings, reencoded, edited = {}, 0, {}, 0, 0
+        kinds, both, encodings, reencoded, edited, forms = {}, 0, {}, 0, 0, {}
         seen = {'merged': 0, 'conflicts': 0, 'partial': 0, 'error': 0, 'renumbered': 0, 'resolved': 0, 'setMerges': 0}
         for i, job in enumerate(jobs):
             py, text = python_result(job)
@@ -534,6 +540,8 @@ def main() -> int:
                 key = e['encoding'] + ('' if e['certain'] else ' scored') + (' mixed' if e['mixed'] else '')
                 encodings[key] = encodings.get(key, 0) + 1
             reencoded += 1 if py['stats']['reencoded'] else 0
+            form = job['options'].get('strings', 'keep') + ' ' + job['options'].get('edition', 'lowest')
+            forms[form] = forms.get(form, 0) + 1
             edited += 1 if py['stats']['edition'] not in (None, '2;1') else 0
         print(f'{len(jobs)} merges ({corpus_jobs} from the corpus, {args.count} random with seed {args.seed}): '
               f'{seen["merged"]} merged, {seen["conflicts"]} failed on conflicts, {seen["partial"]} partial, '
@@ -542,7 +550,8 @@ def main() -> int:
         print('conflicts by kind: ' + ', '.join(f'{k} {n}' for k, n in sorted(kinds.items()))
               + f'; {named} with an attribute name, {kept} with duplicateIfKept, {both} deleted by both')
         print('inputs by encoding: ' + ', '.join(f'{k} {n}' for k, n in sorted(encodings.items()))
-              + f'; {reencoded} merges with strings written as \\X2\\, {edited} of another edition than 2;1')
+              + f'; {reencoded} merges with strings written again, {edited} of another edition than 2;1')
+        print('merges by strings and edition: ' + ', '.join(f'{k} {n}' for k, n in sorted(forms.items())))
         print(f'{failures} differences between JavaScript and Python')
         if failures and not args.keep:
             print('run again with --keep to inspect the files')

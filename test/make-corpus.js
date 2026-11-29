@@ -1009,6 +1009,61 @@ add({
   }
 });
 
+add({
+  name: '53-edition-latest',
+  options: { edition: 'latest' },
+  stats: { encodings: { base: 'ascii', ours: 'utf-8', theirs: 'ascii' }, edition: '4;1', reencoded: 0 },
+  description: 'The inputs are of edition 1 (2;1). Base names wall 1 V\\S\\dgg 1; ours renames wall 2 to Vägg 2 with a raw ä in UTF-8, and theirs renames wall 3. With the option edition latest the output is of edition 3, 4;1 (rules 10.2): ours\' raw ä stays raw, which edition 3 allows, and base\'s V\\S\\dgg 1 stays as it was written (10.3).',
+  build(base) {
+    setAttr(base, 39, 2, "'V\\S\\dgg 1'");
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    setAttr(ours, 49, 2, "'Vägg 2'");
+    setAttr(theirs, 59, 2, "'Wall 3b'");
+    level(exp, '4;1');
+    setAttr(exp, 49, 2, "'Vägg 2'");
+    setAttr(exp, 59, 2, "'Wall 3b'");
+    return { base, ours, theirs, expected: exp };
+  }
+});
+
+add({
+  name: '54-strings-escapedutf8',
+  options: { strings: 'escapedutf8' },
+  stats: { encodings: { base: 'ascii', ours: 'utf-8', theirs: 'utf-8' }, edition: '4;1', reencoded: 3 },
+  description: 'The inputs are of edition 3 (4;1). Base names wall 1 V\\S\\dgg 1; ours renames wall 2 to Vägg 2 and theirs calls the space Förråd, both with raw characters in UTF-8. With the option strings escapedutf8 every string with a character from U+0080 is written again from its value with \\X2\\ (rules 10.3), also base\'s V\\S\\dgg 1, which no side changed: the file is ASCII, and the edition stays 4;1.',
+  build(base) {
+    level(base, '4;1');
+    setAttr(base, 39, 2, "'V\\S\\dgg 1'");
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    setAttr(ours, 49, 2, "'Vägg 2'");
+    setAttr(theirs, 62, 7, "'Förråd'");
+    setAttr(exp, 39, 2, "'" + esc('Vägg 1') + "'");
+    setAttr(exp, 49, 2, "'" + esc('Vägg 2') + "'");
+    setAttr(exp, 62, 7, "'" + esc('Förråd') + "'");
+    return { base, ours, theirs, expected: exp };
+  }
+});
+
+add({
+  name: '55-strings-rawutf8',
+  options: { strings: 'rawutf8' },
+  stats: { encodings: { base: 'ascii', ours: 'ascii', theirs: 'ascii' }, edition: '4;1', reencoded: 2 },
+  description: 'Base and ours are of edition 2 (3;1) and theirs of edition 1 (2;1). Base names wall 1 V\\X2\\00E4\\X0\\gg 1, ours renames wall 2 to St\\X2\\011B\\X0\\na 2 (Stěna 2), and theirs renames wall 3. With the option strings rawutf8 every string with an escape is written again with raw characters in UTF-8, also base\'s, which no side changed, and since only edition 3 allows raw characters, the output is of edition 3, 4;1 (rules 10.2, 10.3).',
+  build(base) {
+    level(base, '3;1');
+    setAttr(base, 39, 2, "'V\\X2\\00E4\\X0\\gg 1'");
+    const ours = clone(base), theirs = clone(base), exp = clone(base);
+    setAttr(ours, 49, 2, "'St\\X2\\011B\\X0\\na 2'");
+    level(theirs, '2;1');
+    setAttr(theirs, 59, 2, "'Wall 3b'");
+    level(exp, '4;1');
+    setAttr(exp, 39, 2, "'Vägg 1'");
+    setAttr(exp, 49, 2, "'Stěna 2'");
+    setAttr(exp, 59, 2, "'Wall 3b'");
+    return { base, ours, theirs, expected: exp };
+  }
+});
+
 // What ifcmerge does with each case, as its reference results show (corpus/README.md), and why we differ where we do.
 const IFCMERGE = {
   '09-renumber-references': 'ifcmerge also rewrites #77 inside a string (\'Next to #77\' becomes \'Next to #86\'). Strings are data and are never rewritten (rules 4.3).',
@@ -1040,7 +1095,9 @@ const IFCMERGE = {
 // Cases without a reference result from ifcmerge, and why.
 const NO_REFERENCE = {
   '22-id-floor': 'ifcmerge has no id floor, so it cannot be run on this case as it is meant.',
-  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.'
+  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.',
+  ...Object.fromEntries(['53-edition-latest', '54-strings-escapedutf8', '55-strings-rawutf8'].map((n) =>
+    [n, 'ifcmerge has no choice of the edition or of the form of strings, so it cannot be run on this case as it is meant.']))
 };
 
 fs.mkdirSync(OUT, { recursive: true });

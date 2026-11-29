@@ -355,6 +355,11 @@ function parserChecks() {
   check('id floor past 15 digits', floor !== null && floor.name === 'RangeError' && /idFloor must be at most 999999999999999/.test(floor.message), String(floor));
   const handBig = raised(() => M.merge({ header: M.parse(lb).header, entities: new Map([[2 ** 60, 'IFCA()']]) }, lb, lb));
   check('hand-built id past 15 digits', handBig !== null && handBig.name === 'RangeError', String(handBig));
+  // Unknown values of the options edition and strings (rules 13).
+  const badEdition = raised(() => M.merge(lb, lo, lt, { edition: 'newest' }));
+  check('unknown edition', badEdition !== null && badEdition.name === 'RangeError' && /Unknown edition newest/.test(badEdition.message), String(badEdition));
+  const badStrings = raised(() => M.merge(lb, lo, lt, { strings: 'raw' }));
+  check('unknown strings', badStrings !== null && badStrings.name === 'RangeError' && /Unknown strings raw/.test(badStrings.message), String(badStrings));
 
   // A hand-built model with a Map of records is accepted.
   const hand = { header: M.parse(sb).header, entities: new Map([[2, 'IFCB()'], [1, 'IFCA(#2)']]), dataParams: '', eol: '\n' };

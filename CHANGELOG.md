@@ -20,11 +20,15 @@ can be kept without comparing files. The same text goes into the notes of the ta
   single-byte encoding. JavaScript takes and gives `Uint8Array`. A UTF-16 byte order mark is a parse error.
 - The output follows the lowest edition among the inputs (10.2), and raw characters in strings are written as
   `\X2\…\X0\` in editions 1 and 2 (10.3), also in corpus case 23.
+- New options (10.2, 10.3): `edition` (`lowest` by default, or `latest`, edition 3) and `strings` (`keep` by
+  default, `escapedutf8` to write every string again with escapes, or `rawutf8` to write them with raw characters in
+  UTF-8, which gives edition 3). Other values throw a `RangeError` (a `ValueError` in Python).
 - New in `stats`: `encodings`, `edition` and `reencoded`.
-- The command line takes `--encoding INPUT=NAME` (Python).
-- The corpus has 52 cases (new: 45 to 52, escape forms, Windows-1252, NFC and NFD, number forms, the lowest
+- The command line takes `--encoding INPUT=NAME`, `--edition` and `--strings` (Python).
+- The corpus has 55 cases (new: 45 to 52, escape forms, Windows-1252, NFC and NFD, number forms, the lowest
   edition, equal changes in other forms, Windows-1250 and Windows-1251, with ifcmerge's reference results, which
-  differ on purpose: `docs/rules.md` section 12, decisions 14 and 15).
+  differ on purpose: `docs/rules.md` section 12, decisions 14 and 15; and 53 to 55, the options `edition` and
+  `strings`, which ifcmerge has no counterpart to).
 - Tables (`tools/text_tables.py`): the single-byte encodings with the class of each character, the alphabets that
   score them, and the data of Unicode NFC (Unicode 16.0, under the Unicode License v3).
 

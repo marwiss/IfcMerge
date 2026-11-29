@@ -24,7 +24,7 @@ from ifc3way.__main__ import main as cli  # noqa: E402
 failures = 0
 checks = 0
 OPTIONS = {'renumber': 'renumber', 'setMerge': 'set_merge', 'resolveOwnerHistory': 'resolve_owner_history',
-           'partial': 'partial', 'idFloor': 'id_floor'}
+           'partial': 'partial', 'idFloor': 'id_floor', 'edition': 'edition', 'strings': 'strings'}
 
 
 def cli_options(options) -> list:
@@ -35,6 +35,8 @@ def cli_options(options) -> list:
             out += ['--renumber', v]
         elif k == 'idFloor':
             out += ['--id-floor', str(v)]
+        elif k in ('edition', 'strings'):
+            out += ['--' + k, v]
         elif k == 'partial' and v:
             out.append('--partial')
         elif k in ('setMerge', 'resolveOwnerHistory') and not v:
@@ -486,6 +488,13 @@ def parser_checks():
     hand_big = raised(lambda: M.merge({'header': M.parse(lb).header, 'entities': {2 ** 70: 'IFCA()'}}, lb, lb))
     check('hand-built id past 15 digits', isinstance(hand_big, ValueError) and not isinstance(hand_big, M.ParseError),
           repr(hand_big))
+    # Unknown values of the options edition and strings (rules 13).
+    bad_edition = raised(lambda: M.merge(lb, lo, lt, edition='newest'))
+    check('unknown edition', isinstance(bad_edition, ValueError) and 'Unknown edition newest' in str(bad_edition),
+          repr(bad_edition))
+    bad_strings = raised(lambda: M.merge(lb, lo, lt, strings='raw'))
+    check('unknown strings', isinstance(bad_strings, ValueError) and 'Unknown strings raw' in str(bad_strings),
+          repr(bad_strings))
     with tempfile.TemporaryDirectory() as tmp:
         names = []
         for name, text in (('base', lb), ('ours', lo), ('theirs', lt)):
@@ -509,6 +518,13 @@ def parser_checks():
             except SystemExit as e:
                 code = e.code
         check('command line: unknown encoding', code == 2, f'exit {code}')
+        for flag, value in (('--edition', 'newest'), ('--strings', 'raw')):
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                try:
+                    code = cli(names + [str(out), flag, value])
+                except SystemExit as e:
+                    code = e.code
+            check(f'command line: unknown {flag[2:]}', code == 2 and not out.exists(), f'exit {code}')
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             code = cli(names + [str(out), '--encoding', 'theirs=windows-1250', '--report', str(report)])
         rep = json.loads(report.read_text('utf-8')) if report.exists() else {}

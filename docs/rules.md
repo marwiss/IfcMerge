@@ -529,6 +529,12 @@ lowest input's value as written, or `'2;1'` when that value did not read. Where 
 not allow, it gets the lowest edition that does: parameters of `DATA` and the header records `FILE_POPULATION`,
 `SECTION_LANGUAGE` and `SECTION_CONTEXT` need `'3;1'`. Without `FILE_DESCRIPTION` in the output nothing is set.
 
+The option `edition` (13) is `lowest`, the default described above, or `latest`: edition 3 (ISO 10303-21:2016), the
+latest edition. Attribute 1 is then the value of the highest input, ordered as above, when that input is of edition
+3, and otherwise `'4;1'` (corpus case 53). What editions 1 and 2 allow, edition 3 allows too, so this changes only
+attribute 1 and what strings may hold (10.3). The option `strings` set to `rawutf8` gives edition 3 in the same way
+(10.3).
+
 ### 10.3 Strings in the output
 
 A string is written as it stands in the file its record or attribute came from (5.2), with its raw characters
@@ -546,6 +552,14 @@ decoded (2.6) and written in UTF-8, except:
   shortest form: `0.` for zero; otherwise, for an absolute value from 1E-5 up to but not including 1E15, digits with a
   point and no exponent (`1.`, `12.5`, `0.00015`); and else one digit, a point, the other digits and `E` with the
   exponent, `-` before it when negative and at least two digits (`1.5E-05`, `1.E21`).
+- **The option `strings`** (13) chooses how strings are written. `keep`, the default, writes them as above.
+  `escapedutf8` writes every string again, in every record and in the header, that holds a backslash, a character
+  below 32, 127 or a character from U+0080: from its decoded value in NFC (2.8), in the fixed form of editions 1 and 2,
+  so that characters from U+0080 are written as `\X2\` or `\X4\`, also those that stood as `\S\`, `\P?\` or
+  `\X\`, and the file is ASCII in every edition (corpus case 54). `rawutf8` writes the same strings again with
+  characters from U+0080 raw in UTF-8, and the output gets edition 3 (10.2), the only one that allows them (corpus case
+  55). Both are an edit of the file that the merge carries out: every string written in another text counts in
+  `stats.reencoded`, and each shows as a changed line in a comparison with base, also where no side changed it.
 
 ## 11. Out of scope, and why
 
@@ -607,7 +621,8 @@ compares conflicts.
   from 0 to the largest id of 2.5; other ids, an `idFloor` above that id, and new ids that would pass it (4.2) throw a
   `RangeError`. Options: `renumber` (`"ours"` default, or
   `"theirs"`), `setMerge` (default true), `resolveOwnerHistory` (default true), `partial` (default false), `idFloor`
-  (default 0, see 4.2), `encodings` (default none: an object whose keys `base`, `ours` and `theirs` name the encoding
+  (default 0, see 4.2), `edition` (`"lowest"` default, or `"latest"`, see 10.2), `strings` (`"keep"` default,
+  `"escapedutf8"` or `"rawutf8"`, see 10.3; another value of either throws a `RangeError`), `encodings` (default none: an object whose keys `base`, `ours` and `theirs` name the encoding
   of an input given as bytes, one of the candidates of 2.7, `iso-8859-1`, `iso-8859-4`, `iso-8859-9` or `utf-8`; an
   unknown name throws a `RangeError`), `chunks` (default false: when true, the output comes as `chunks`, an array of
   strings, or of `Uint8Array`s when base was bytes, to write in turn or to pass to a Blob, and `text` is null). `text`
@@ -615,7 +630,8 @@ compares conflicts.
 - `stats.encodings` has for `base`, `ours` and `theirs` an object `{encoding, certain, mixed, replaced}`: the encoding
   the input was read with (`ascii`, `utf-8` or a name of 2.7 or above), whether it was given or certain (2.6, steps 1
   to 3), whether strings in UTF-8 were found in a scored file, and the number of bytes that decoded to U+FFFD. `stats.edition` is the output's implementation level (10.2) or
-  `null`, and `stats.reencoded` the number of strings written with `\X2\` or `\X4\` because of the edition (10.3).
+  `null`, and `stats.reencoded` the number of strings written in another text because of the edition or the option
+  `strings` (10.3).
 - `renumbered` is the renumbering of 4.2 as pairs `[old id, new id]`, one for every addition of the renumbered side,
   in ascending order, also where the new id happens to be the old one (corpus case 29), and empty when nothing is
   renumbered; `stats.renumberedSide` names the side, and is `null` when nothing is renumbered. `stats.maxId` is the largest id in the three files and among the new
@@ -627,16 +643,18 @@ errors (`test/cross.py` checks that):
 
 - `parse(text)`, `create_parser()` with `push(chunk)` and `end()`, `serialize(model, eol=None)` and
   `merge(base, ours, theirs, *, renumber='ours', set_merge=True, resolve_owner_history=True, partial=False,
-  id_floor=0)`, which returns a dict with the keys `ok`, `text`, `conflicts`, `resolved`, `renumbered` and `stats`.
+  id_floor=0, encodings=None, edition='lowest', strings='keep')`, which returns a dict with the keys `ok`, `text`, `conflicts`, `resolved`, `renumbered` and `stats`.
   The conflicts are dicts with the fields of 9.1.
 - Texts are `bytes` or `str`. Bytes are decoded as 2.6 says and give bytes in UTF-8; a `str` gives a `str`. `merge`
   takes `encodings` as a dict with the same keys and names. There is no `chunks` option, and `create_parser` reads when `end()` is called.
 - A file that does not read raises `ParseError`, with `line`, and in `merge` with `input` (`base`, `ours` or `theirs`).
-  Where JavaScript throws a `RangeError` (ids in a hand-built model, the id floor, new ids), Python raises a
+  Where JavaScript throws a `RangeError` (ids in a hand-built model, the id floor, new ids, an unknown encoding,
+  edition or strings), Python raises a
   `ValueError` that is not a `ParseError`.
 - `python -m ifc3way base.ifc ours.ifc theirs.ifc merged.ifc` merges files. Options: `--renumber ours|theirs`,
   `--no-set-merge`, `--no-resolve-owner-history`, `--id-floor N`, `--encoding INPUT=NAME` (for example
-  `--encoding ours=windows-1250`, once per input), `--partial` and `--report FILE`. Exit code 0:
+  `--encoding ours=windows-1250`, once per input), `--edition lowest|latest`, `--strings keep|escapedutf8|rawutf8`,
+  `--partial` and `--report FILE`. Exit code 0:
   merged, and `merged.ifc` is written. Exit code 1: conflicts, and `merged.ifc` is left alone, or with `--partial`
   written with every conflict resolved to base. Exit code 2: an input does not read, new ids would pass the largest id
   (4.2, error code `IFC3WAY_RANGE`), or the command is used wrongly (also `--id-floor` above the largest id).

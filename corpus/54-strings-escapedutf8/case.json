@@ -1,0 +1,23 @@
+{
+  "name": "54-strings-escapedutf8",
+  "description": "The inputs are of edition 3 (4;1). Base names wall 1 V\\S\\dgg 1; ours renames wall 2 to Vägg 2 and theirs calls the space Förråd, both with raw characters in UTF-8. With the option strings escapedutf8 every string with a character from U+0080 is written again from its value with \\X2\\ (rules 10.3), also base's V\\S\\dgg 1, which no side changed: the file is ASCII, and the edition stays 4;1.",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "ifcmerge has no choice of the edition or of the form of strings, so it cannot be run on this case as it is meant."
+  },
+  "options": {
+    "strings": "escapedutf8"
+  },
+  "stats": {
+    "encodings": {
+      "base": "ascii",
+      "ours": "utf-8",
+      "theirs": "utf-8"
+    },
+    "edition": "4;1",
+    "reencoded": 3
+  }
+}

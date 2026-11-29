@@ -2779,6 +2779,33 @@
     return out;
   }
 
+  const STRING_SPECIAL = /[\\\x00-\x1f\x7f-\uffff]/, STRING_SPECIAL_LINE = /[\\\x00-\x09\x0b\x0c\x0e-\x1f\x7f-\uffff]/;
+
+  /**
+   * Rules 10.3 for the option strings: each string that holds a backslash, a character below 32, 127 or from U+0080
+   * written again from its decoded value, with characters from U+0080 raw when `raw`, else as \X2\ or \X4\.
+   */
+  function rewriteStrings(rec, raw, count) {
+    if (!STRING_SPECIAL.test(rec)) return rec;
+    let out = '', i = 0;
+    const n = rec.length;
+    while (i < n) {
+      const q = rec.indexOf("'", i);
+      if (q < 0) { out += rec.slice(i); break; }
+      out += rec.slice(i, q);
+      const j = stringEnd(rec, q, n + 1);
+      if (j < 0) { out += rec.slice(q); break; }
+      const s = rec.slice(q, j + 1);
+      if (STRING_SPECIAL.test(s)) {
+        const w = writeString(stringValue(s.slice(1, -1)), raw);
+        if (w !== s) count.reencoded++;
+        out += w;
+      } else out += s;
+      i = j + 1;
+    }
+    return out;
+  }
+
   const tables = Object.create(null), nameTables = Object.create(null);
   const SCHEMA_BITS = { IFC2X3: 1, IFC4: 2, IFC4X3: 4 };
 
@@ -2985,9 +3012,10 @@
 
   /**
    * Writes the header, then base's entities in ascending id order with `decision(i)` and `record(i, id)`, interleaved
-   * with the added entities `adds` (sorted by id), then the trailer (rules 10).
+   * with the added entities `adds` (sorted by id), then the trailer (rules 10). `transform` rewrites each record and
+   * header record, and a slice of the source only where `needs` finds something in it.
    */
-  function writeFile(header, dataParams, eol, S, decision, record, adds, addRecord, transform) {
+  function writeFile(header, dataParams, eol, S, decision, record, adds, addRecord, transform, needs) {
     const w = createWriter(eol);
     const tf = transform || ((s) => s);
     w.line('ISO-10303-21;');
@@ -3001,7 +3029,7 @@
       if (first < 0) return;
       const text = S.srcs[srcNo], start = S.starts[first] - 2 - digitCount(S.ids[first]);
       const s = text.slice(start, ends[last] + 1 + eol.length);
-      w.raw(transform && NON_ASCII.test(s) ? s.split(eol).map(tf).join(eol) : s);
+      w.raw(transform && needs.test(s) ? s.split(eol).map(tf).join(eol) : s);
       first = -1;
     };
     const emit = (i, id) => {
@@ -3052,7 +3080,8 @@
    * @param {string|Model} oursIn
    * @param {string|Model} theirsIn
    * @param {{renumber?: 'ours'|'theirs', setMerge?: boolean, resolveOwnerHistory?: boolean, partial?: boolean,
-   *   idFloor?: number, chunks?: boolean}} [options] idFloor: new ids are given out above this id (rules 4.2);
+   *   idFloor?: number, edition?: 'lowest'|'latest', strings?: 'keep'|'escapedutf8'|'rawutf8', chunks?: boolean}}
+   *   [options] idFloor: new ids are given out above this id (rules 4.2); edition and strings: rules 10.2 and 10.3;
    *   chunks: return the output as `chunks`, an array of strings (for a Blob or a stream), and `text` as null
    * @returns {{ok: boolean, text: string|null, chunks?: string[]|null, conflicts: Conflict[], resolved: Conflict[],
    *   renumbered: number[][], stats: object}} renumbered: the pairs [old id, new id], in ascending order
@@ -3060,18 +3089,24 @@
   function merge(baseIn, oursIn, theirsIn, options) {
     const opt = options || {};
     if (opt.idFloor > MAX_ID) throw new RangeError('idFloor must be at most ' + MAX_ID);
+    const edition = opt.edition === undefined ? 'lowest' : opt.edition, form = opt.strings === undefined ? 'keep' : opt.strings;
+    if (edition !== 'lowest' && edition !== 'latest') throw new RangeError('Unknown edition ' + edition);
+    if (form !== 'keep' && form !== 'escapedutf8' && form !== 'rawutf8') throw new RangeError('Unknown strings ' + form);
     const t0 = now();
     const enc = opt.encodings || {};
     const B = asModel(baseIn, 'base', enc.base), O = asModel(oursIn, 'ours', enc.ours), T = asModel(theirsIn, 'theirs', enc.theirs);
     const t1 = now();
     // Values are equal when their normalized forms are (rules 1, 2.8); equal texts need no normalizing.
     const same = (a, b) => a === b || (typeof a === 'string' && typeof b === 'string' && valueForm(a, false) === valueForm(b, false));
-    // The output's edition (rules 10.2): the lowest among the inputs; raw characters only in edition 3 (10.3).
-    let level = null;
+    // The output's edition (rules 10.2): the lowest among the inputs, or edition 3 for `latest` and raw strings;
+    // raw characters only in edition 3 (10.3).
+    let level = null, high = null;
     for (const m of [B, O, T]) {
       const l = levelOf(m.header) || { v: 2, cc: 1, raw: null };
       if (level === null || l.v < level.v || (l.v === level.v && l.cc < level.cc)) level = l;
+      if (high === null || l.v > high.v || (l.v === high.v && l.cc > high.cc)) high = l;
     }
+    if (edition === 'latest' || form === 'rawutf8') level = high.v >= 4 ? high : { v: 4, cc: 1, raw: "'4;1'" };
     const edition3 = level.v >= 4;
     const fixed = (s) => valueForm(s, true, edition3);
     const encodings = { base: B.encoding || textInfo(''), ours: O.encoding || textInfo(''), theirs: T.encoding || textInfo('') };
@@ -3480,8 +3515,11 @@
     const ok = conflicts.length === 0;
     let chunks = null;
     if (ok || partial) {
-      chunks = writeFile(outHeader, B.dataParams, B.eol, SB, (i) => decision[i], baseRecord, adds, addRecord,
-        edition3 ? null : (s) => escapeRaw(s, counts));
+      // Strings written again (rules 10.3): all of them for the option strings, else raw characters below edition 3.
+      const raw = form === 'rawutf8';
+      const [tf, needs] = form !== 'keep' ? [(s) => rewriteStrings(s, raw, counts), STRING_SPECIAL_LINE]
+        : edition3 ? [null, null] : [(s) => escapeRaw(s, counts), NON_ASCII];
+      chunks = writeFile(outHeader, B.dataParams, B.eol, SB, (i) => decision[i], baseRecord, adds, addRecord, tf, needs);
       if (B.bytes) chunks = opt.chunks ? chunks.map(encodeUtf8) : [encodeUtf8(chunks.join(''))];
     }
     const text = chunks === null || opt.chunks ? null : B.bytes ? chunks[0] : chunks.join('');

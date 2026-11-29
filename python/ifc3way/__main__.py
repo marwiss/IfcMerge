@@ -43,6 +43,12 @@ def _arguments(argv):
                    help='give out new ids above N, the largest id that an earlier version of the file has had')
     p.add_argument('--encoding', action='append', default=[], metavar='INPUT=NAME',
                    help='the encoding of base, ours or theirs, for example ours=windows-1250 (rules 2.6); once per input')
+    p.add_argument('--edition', choices=('lowest', 'latest'), default='lowest',
+                   help='the edition of ISO 10303-21 of the output: the lowest among the inputs, or the latest, '
+                        'edition 3 (default: lowest)')
+    p.add_argument('--strings', choices=('keep', 'escapedutf8', 'rawutf8'), default='keep',
+                   help='keep strings as they stand, or write all of them again, with characters from U+0080 as '
+                        'escapes or raw in UTF-8 (which gives edition 3) (default: keep)')
     p.add_argument('--partial', action='store_true',
                    help='write the merged file also when there are conflicts, each resolved to base (exit code 1)')
     p.add_argument('--report', metavar='FILE', help='write the JSON report to FILE instead of standard output')
@@ -62,7 +68,7 @@ def _arguments(argv):
 def _write_atomically(path: str, data: bytes) -> None:
     """Writes the file beside its target and moves it into place, so that a reader never sees half a file."""
     folder = os.path.dirname(os.path.abspath(path))
-    fd, tmp = tempfile.mkstemp(prefix='.ifcmerge-', suffix='.tmp', dir=folder)
+    fd, tmp = tempfile.mkstemp(prefix='.ifc3way-', suffix='.tmp', dir=folder)
     try:
         with os.fdopen(fd, 'wb') as f:
             f.write(data)
@@ -110,7 +116,7 @@ def main(argv=None) -> int:
     try:
         r = merge(*models, renumber=args.renumber, set_merge=not args.no_set_merge,
                   resolve_owner_history=not args.no_resolve_owner_history, partial=args.partial,
-                  id_floor=args.id_floor)
+                  id_floor=args.id_floor, edition=args.edition, strings=args.strings)
     except ValueError as e:  # new ids beyond the largest id (rules 4.2)
         return _fail(args, 'IFC3WAY_RANGE', str(e))
     del models

@@ -54,7 +54,9 @@ short:
   changed record were kept. On request the output is written anyway, with every conflict resolved to base.
 - **Output** (10): canonical records, one per line, in ascending id order, with base's line breaks, in UTF-8. The
   output follows the lowest edition of ISO 10303-21 among the inputs, so that every program that reads them reads it;
-  below edition 3, raw characters in strings are written as `\X2\…\X0\`. The result depends only on the inputs and
+  below edition 3, raw characters in strings are written as `\X2\…\X0\`. On request the output gets the latest
+  edition, 3, and every string is written again, with characters from U+0080 as escapes or raw in UTF-8 (which gives
+  edition 3). The result depends only on the inputs and
   the options, and swapping ours and theirs gives the same file.
 
 ## Compared with ifcmerge
@@ -71,7 +73,7 @@ What IFC Three-Way Merge adds to the method:
 - **Two versions with one behaviour**: a dependency-free JavaScript library for browsers and Web Workers, and a Python
   package with a command line that works as a git merge driver. A cross-check runs both on the corpus and on random
   cases and requires the same bytes, conflicts and errors.
-- **A written contract and a corpus**: the rules in `docs/rules.md` and 52 cases with expected results, most of them
+- **A written contract and a corpus**: the rules in `docs/rules.md` and 55 cases with expected results, most of them
   with ifcmerge's own result next to ours.
 - **A conflict report for a program to show and resolve**: attribute names from the schema, who deleted what, the
   records a kept change would duplicate a GlobalId with, resolved conflicts listed apart, and an optional partial
@@ -108,7 +110,7 @@ compare.
 | `docs/rules.md` | the merge rules, complete enough to implement from; section 12 has the decisions taken from ifcmerge's reference results, section 13 the interfaces |
 | `src/ifc3way.js` | the JavaScript version: a classic script (no modules, no DOM) for browsers, Web Workers and Node's `vm`; one global `Ifc3Way` with `parse`, `createParser`, `merge` and `serialize` |
 | `python/` | the Python version: the package `ifc3way` (Python 3.10 or later, standard library only) with `parse`, `create_parser`, `merge` and `serialize`, and a command line |
-| `corpus/` | 52 cases with `base.ifc`, `ours.ifc`, `theirs.ifc`, `case.json`, the expected result (`expected.ifc`, or `partial.ifc` for the partial output of a case that fails) and ifcmerge's reference result; see `corpus/README.md` |
+| `corpus/` | 55 cases with `base.ifc`, `ours.ifc`, `theirs.ifc`, `case.json`, the expected result (`expected.ifc`, or `partial.ifc` for the partial output of a case that fails) and ifcmerge's reference result; see `corpus/README.md` |
 | `test/` | the test runners, the cross-check of the two versions, the corpus generator and the timing scripts |
 | `CHANGELOG.md` | each release: whether `src/ifc3way.js` changed since the previous tag, its SHA-256 and what changed for a caller |
 | `LICENSE` | the GNU Affero General Public License v3.0; `python/LICENSE` is the same text for the package |
@@ -118,6 +120,7 @@ compare.
 
 ```js
 const r = Ifc3Way.merge(baseBytes, oursBytes, theirsBytes, { renumber: 'ours' });  // Uint8Array or string in
+// options also: edition 'lowest' | 'latest', strings 'keep' | 'escapedutf8' | 'rawutf8'
 // r.ok, r.text (the merged file, as base came in, or null on conflicts), r.conflicts, r.resolved, r.renumbered,
 // r.stats (with the encoding each input was read with, the output's edition and the strings written again)
 ```
@@ -134,6 +137,7 @@ r = ifc3way.merge(base, ours, theirs, renumber='ours')  # bytes or str in, the s
 
 ```
 python -m ifc3way base.ifc ours.ifc theirs.ifc merged.ifc [--report report.json] [--encoding ours=windows-1250]
+                  [--edition lowest|latest] [--strings keep|escapedutf8|rawutf8]
 ```
 
 The command exits with 0 when the files merged, 1 on conflicts (the merged file is then not written, unless

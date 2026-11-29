@@ -2781,6 +2781,27 @@ def escape_raw(rec: bytes, count: dict) -> bytes:
 
 _STRING_TOKEN = re.compile(r"'(?:[^']|'')*'", re.S)
 _NON_ASCII_RUN = re.compile(r'[^\x00-\x7f]+')
+_STRING_SPECIAL = re.compile(r'[\\\x00-\x1f\x7f-\U0010ffff]')
+_STRING_SPECIAL_BYTES = re.compile(rb'[\\\x00-\x1f\x7f-\xff]')
+
+
+def rewrite_strings(rec: bytes, raw: bool, count: dict) -> bytes:
+    """Rules 10.3 for the option strings: each string that holds a backslash, a character below 32, 127 or from U+0080
+    written again from its decoded value, with characters from U+0080 raw when `raw`, else as \\X2\\ or \\X4\\."""
+    if not _STRING_SPECIAL_BYTES.search(rec):
+        return rec
+    text = rec.decode('utf-8', 'surrogateescape')
+
+    def one(m):
+        s = m.group(0)
+        if not _STRING_SPECIAL.search(s):
+            return s
+        w = _write_string(string_value(s[1:-1]), raw)
+        if w != s:
+            count['reencoded'] += 1
+        return w
+
+    return _STRING_TOKEN.sub(one, text).encode('utf-8', 'surrogateescape')
 
 _TABLES = {}
 _NAME_TABLES = {}
@@ -3018,9 +3039,10 @@ def serialize(model, eol=None):
 # ------------------------------------------------------------------------------------------------ merge
 
 def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True, resolve_owner_history: bool = True,
-          partial: bool = False, id_floor: int = 0, encodings=None) -> dict:
+          partial: bool = False, id_floor: int = 0, encodings=None, edition: str = 'lowest',
+          strings: str = 'keep') -> dict:
     """Three-way merge of base, ours and theirs (rules 3-10); each is STEP text (bytes or str) or a parsed model.
-    New ids are given out above id_floor (rules 4.2).
+    New ids are given out above id_floor (rules 4.2); edition and strings: rules 10.2 and 10.3.
 
     Returns {'ok', 'text', 'conflicts', 'resolved', 'renumbered', 'stats'} like src/ifc3way.js; text is bytes, or str
     when base was given as str, and None when the merge fails (unless partial); renumbered is the list of pairs
@@ -3028,6 +3050,11 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
     """
     if id_floor > MAX_ID:
         raise ValueError(f'id_floor must be at most {MAX_ID}')
+    if edition not in ('lowest', 'latest'):
+        raise ValueError(f'Unknown edition {edition}')
+    if strings not in ('keep', 'escapedutf8', 'rawutf8'):
+        raise ValueError(f'Unknown strings {strings}')
+    form = strings
     t0 = time.perf_counter()
     enc = encodings or {}
     B, O, T = (parse_input(base, 'base', enc.get('base')), parse_input(ours, 'ours', enc.get('ours')),
@@ -3041,12 +3068,17 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
         # Values are equal when their normalized forms are (rules 1, 2.8); equal texts need no normalizing.
         return a == b or (a is not None and b is not None and value_form(a) == value_form(b))
 
-    # The output's edition (rules 10.2): the lowest among the inputs; raw characters only in edition 3 (10.3).
-    level = None
+    # The output's edition (rules 10.2): the lowest among the inputs, or edition 3 for `latest` and raw strings;
+    # raw characters only in edition 3 (10.3).
+    level = high = None
     for m in (B, O, T):
         lv = level_of(m.header) or (2, 1, None)
         if level is None or lv[:2] < level[:2]:
             level = lv
+        if high is None or lv[:2] > high[:2]:
+            high = lv
+    if edition == 'latest' or form == 'rawutf8':
+        level = high if high[0] >= 4 else (4, 1, b"'4;1'")
     edition3 = level[0] >= 4
 
     def fixed(s):
@@ -3584,8 +3616,12 @@ def merge(base, ours, theirs, *, renumber: str = 'ours', set_merge: bool = True,
                 ids = map(lambda s: int(s[1:s.index(b'=')]), body)
                 pairs = sorted(chain(zip(ids, body), zip(map(itemgetter(0), adds), new)), key=itemgetter(0))
                 body = list(map(itemgetter(1), pairs))
+        if form != 'keep':  # every string written again (rules 10.3)
+            raw = form == 'rawutf8'
+            out_header = [rewrite_strings(h, raw, counts) for h in out_header]
+            body = [rewrite_strings(s, raw, counts) for s in body]
         text = _write(out_header, B.data_params, B.eol, body)
-        if not edition3 and not text.isascii():  # raw characters below edition 3 (rules 10.3)
+        if form == 'keep' and not edition3 and not text.isascii():  # raw characters below edition 3 (rules 10.3)
             out_header = [escape_raw(h, counts) for h in out_header]
             body = [s if s.isascii() else escape_raw(s, counts) for s in body]
             text = _write(out_header, B.data_params, B.eol, body)
