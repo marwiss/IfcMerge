@@ -3641,8 +3641,10 @@
     // 14.2 Pairs through references, in rounds; every proposal of a round is read before any is decided.
     const propB = new Int32Array(nB), propS = new Int32Array(nS);  // 0 none, partner + 1, or -1 for two partners
     const ra = [], rb = [];
+    let known_ = [];
     const rounds = (start) => {
       let pairs = start;
+      known_ = [];
       while (pairs.length > 0) {
         const touchedB = [], touchedS = [];
         const propose = (x, y) => {
@@ -3653,23 +3655,26 @@
           propB[x] = px === 0 || px === y + 1 ? y + 1 : -1;
           propS[y] = py === 0 || py === x + 1 ? x + 1 : -1;
         };
-        const proposeRefs = () => {
-          for (let k = 0; k < ra.length; k++) {
-            const x = at(SB, ra[k]), y = at(SS, rb[k]);
+        const proposeRefs = (refsB, refsS) => {
+          for (let k = 0; k < refsB.length; k++) {
+            const x = at(SB, refsB[k]), y = at(SS, refsS[k]);
             if (x >= 0 && y >= 0) propose(x, y);
           }
         };
         for (let k = 0; k < pairs.length; k += 2) {
+          // A pair found through references has equal masked texts, and its references are kept from that test.
+          const known = known_[k >> 1];
+          if (known !== undefined) { proposeRefs(known[0], known[1]); continue; }
           const xb = recsB[pairs[k]], ys = recsS[pairs[k + 1]];
           const n = maskedEqual(xb, ys, ra, rb);
-          if (n > 0) { proposeRefs(); continue; }
+          if (n > 0) { proposeRefs(ra, rb); continue; }
           if (n === 0) continue;
           if (xb.charCodeAt(0) === OPEN || ys.charCodeAt(0) === OPEN) continue;
           const px = splitRecord(xb), py = splitRecord(ys);
           if (px === null || py === null || upper(px.type) !== upper(py.type) || px.attrs.length !== py.attrs.length) continue;
-          for (let a = 0; a < px.attrs.length; a++) if (maskedEqual(px.attrs[a], py.attrs[a], ra, rb) > 0) proposeRefs();
+          for (let a = 0; a < px.attrs.length; a++) if (maskedEqual(px.attrs[a], py.attrs[a], ra, rb) > 0) proposeRefs(ra, rb);
         }
-        const next = [];
+        const next = [], nextKnown = [];
         for (const x of touchedB) {
           const p = propB[x];
           propB[x] = 0;
@@ -3679,14 +3684,18 @@
           if (pairB[x] >= 0 || pairS[y] >= 0) { stats.contradicted++; continue; }
           if (blockedB[x] || blockedS[y]) continue;
           const xb = recsB[x], ys = recsS[y];
-          if (gidOf(xb) !== null || gidOf(ys) !== null || className(xb) !== className(ys)) continue;
-          if (maskedEqual(xb, ys, ra, rb) < 0) continue;
+          if (gidOf(xb) !== null || gidOf(ys) !== null) continue;
+          // Equal masked texts have the same type names, and so the same class.
+          const n = maskedEqual(xb, ys, ra, rb);
+          if (n < 0) continue;
           pair(x, y);
           stats.pairs.references++;
           next.push(x, y);
+          nextKnown.push(n > 0 ? [ra.slice(), rb.slice()] : [[], []]);
         }
         for (const y of touchedS) { if (propS[y] < 0) block(blockedS, y, 'side'); propS[y] = 0; }
         pairs = next;
+        known_ = nextKnown;
       }
     };
     rounds(front);

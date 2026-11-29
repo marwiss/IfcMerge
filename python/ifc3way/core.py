@@ -3739,6 +3739,7 @@ def align(base, side, *, id_floor: int = 0, encodings=None) -> dict:
 
     # 14.2 Pairs through references, in rounds; every proposal of a round is read before any is decided.
     def rounds(pairs):
+        known = []  # the references of pairs found through references, kept from their test
         while pairs:
             propB, propS = {}, {}  # index -> partner, or -1 when named with two partners
 
@@ -3752,6 +3753,9 @@ def align(base, side, *, id_floor: int = 0, encodings=None) -> dict:
                     propS[y] = x if py is None or py == x else -1
 
             for k in range(0, len(pairs), 2):
+                if k // 2 < len(known):
+                    propose_refs(*known[k // 2])
+                    continue
                 xb, ys = recsB[pairs[k]], recsS[pairs[k + 1]]
                 mx, ra = _masked(xb)
                 my, rb = _masked(ys)
@@ -3768,7 +3772,7 @@ def align(base, side, *, id_floor: int = 0, encodings=None) -> dict:
                     may, ray = _masked(ay)
                     if max_ == may and rax:
                         propose_refs(rax, ray)
-            nxt = []
+            nxt, nxt_known = [], []
             for x, y in propB.items():
                 if y < 0:
                     block(blockedB, x, 'base')
@@ -3781,17 +3785,20 @@ def align(base, side, *, id_floor: int = 0, encodings=None) -> dict:
                 if blockedB[x] or blockedS[y]:
                     continue
                 xb, ys = recsB[x], recsS[y]
-                if gid_of(xb) is not None or gid_of(ys) is not None or class_name(xb) != class_name(ys):
+                if gid_of(xb) is not None or gid_of(ys) is not None:
                     continue
-                if _masked(xb)[0] != _masked(ys)[0]:
+                mx, ra = _masked(xb)
+                my, rb = _masked(ys)
+                if mx != my:  # equal masked texts have the same type names, and so the same class
                     continue
                 pairB[x], pairS[y] = y, x
                 stats['pairs']['references'] += 1
                 nxt += (x, y)
+                nxt_known.append((ra, rb))
             for y, x in propS.items():
                 if x < 0:
                     block(blockedS, y, 'side')
-            pairs = nxt
+            pairs, known = nxt, nxt_known
 
     rounds(front)
 
