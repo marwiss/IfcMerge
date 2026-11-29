@@ -5,8 +5,8 @@
   "conflicts": [],
   "renumbered": [],
   "ifcmerge": {
-    "agrees": null,
-    "reason": "The reference result is not yet made."
+    "agrees": false,
+    "reason": "ifcmerge compares values as they are written: it takes theirs' V\\X2\\00E4\\X0\\gg 1 and raw Vägg 2 as changes and writes them. A value written in another form is no change, and base's text stays (rules 1, 2.8, 5.2)."
   },
   "stats": {
     "encodings": {

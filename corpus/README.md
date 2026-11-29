@@ -47,6 +47,6 @@ adds its results next to ours. Only the outputs go into this repository, never i
 The reference files are kept exactly as ifcmerge wrote them and are never edited; `.gitattributes` keeps their line
 breaks. The decisions taken from them, and the reasons for the deliberate differences, are in `docs/rules.md`
 section 12. Case 21 was added after the first reference run and got its reference in a second run, the same way.
-Cases 23 to 26 and 28 to 44 got theirs in later runs. Cases 22 and 27 have none: they
+Cases 23 to 26 and 28 to 52 got theirs in later runs. Cases 22 and 27 have none: they
 need an option or a priority that the reference runs do not use. ifcmerge has no partial output, so `partial.ifc` is
 compared with nothing.

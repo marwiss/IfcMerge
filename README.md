@@ -15,7 +15,7 @@ record of the same class, the merge reads that as an edit and cannot tell (`docs
 **Status: trial.** This repository tests whether the method works as our own, small, dependency-free code. There are
 two versions with the same behaviour, JavaScript for the browser and Python for a server, written from the same rules
 and checked against the same corpus and against each other. The corpus has been run through ifcmerge as a black box:
-of the 42 cases it has been run on, 25 agree with it and 17 differ on purpose, each with its reason.
+of the 50 cases it has been run on, 25 agree with it and 25 differ on purpose, each with its reason.
 
 ## How the merge works
 

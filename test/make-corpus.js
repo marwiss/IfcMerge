@@ -1027,15 +1027,20 @@ const IFCMERGE = {
   '34-duplicate-globalid': 'ifcmerge merges and writes both walls with the same GlobalId, which is not valid IFC. Two records from different sides with one GlobalId are a conflict (rules 9.6).',
   '35-nests-ifc2x3': 'ifcmerge fails on the members of the nesting relationship. In IFC2X3 IfcRelNests.RelatedObjects is a SET, a membership set, so the two additions merge (rules 5.4).',
   '37-complex-quantity': 'ifcmerge fails on the quantities of the physical complex quantity. HasQuantities is a membership set in the schema, so the two additions merge (rules 5.4).',
+  '45-escape-forms': 'ifcmerge compares values as they are written: it takes theirs\' V\\X2\\00E4\\X0\\gg 1 and raw Vägg 2 as changes and writes them. A value written in another form is no change, and base\'s text stays (rules 1, 2.8, 5.2).',
+  '46-windows-1252': 'ifcmerge writes theirs\' raw Windows-1252 bytes as they are, in a file of edition 1, which allows only ASCII. The output is UTF-8 and writes the two names with \\X2\\ (rules 2.6, 10.3).',
+  '47-nfc-nfd': 'ifcmerge takes theirs\' decomposed form (NFD) as a change and writes it. Strings compare in NFC, so theirs changed nothing, and base\'s form stays (rules 2.8).',
+  '48-number-forms': 'ifcmerge takes theirs\' other forms of the point, the references and the dimension as changes and writes them; it keeps the depth as 2500. Numbers and references compare by value, so theirs changed nothing (rules 2.8).',
+  '49-lowest-edition': 'ifcmerge writes base\'s header, of edition 3 (4;1), with ours\' raw ä, so a reader of theirs\' edition 2 may not read it. The output follows the lowest edition among the inputs, 3;1, and writes the ä with \\X2\\ (rules 10.2, 10.3).',
+  '51-windows-1250': 'ifcmerge writes theirs\' raw Windows-1250 bytes as they are, in a file of edition 1. The encoding is scored from the letters, and the output writes the Czech names with \\X2\\ (rules 2.6, 2.7, 10.3).',
+  '52-windows-1251': 'ifcmerge writes theirs\' raw Windows-1251 bytes as they are, in a file of edition 1. The encoding is scored from the letters, and the output writes the Russian names with \\X2\\ (rules 2.6, 2.7, 10.3).',
   '50-equal-in-other-forms': 'ifcmerge compares values as they are written, so the two sides\' equal changes in other forms (V\\X\\E4gg 3 and V\\S\\dgg 3, 3000. and 3.E3) are two attribute conflicts. Values compare in their normalized form, and equal changes are written in the fixed form (rules 2.8, 5.2, 10.3).',
   '39-header-conflict': 'ifcmerge merges and writes base\'s header, as in case 11, so both sides\' view definitions are dropped without a word. Two different changes to one header attribute are a conflict (rules 8).'
 };
 // Cases without a reference result from ifcmerge, and why.
 const NO_REFERENCE = {
   '22-id-floor': 'ifcmerge has no id floor, so it cannot be run on this case as it is meant.',
-  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.',
-  ...Object.fromEntries(['45-escape-forms', '46-windows-1252', '47-nfc-nfd', '48-number-forms', '49-lowest-edition',
-    '51-windows-1250', '52-windows-1251'].map((n) => [n, 'The reference result is not yet made.']))
+  '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.'
 };
 
 fs.mkdirSync(OUT, { recursive: true });

@@ -5,8 +5,8 @@
   "conflicts": [],
   "renumbered": [],
   "ifcmerge": {
-    "agrees": null,
-    "reason": "The reference result is not yet made."
+    "agrees": false,
+    "reason": "ifcmerge takes theirs' decomposed form (NFD) as a change and writes it. Strings compare in NFC, so theirs changed nothing, and base's form stays (rules 2.8)."
   },
   "stats": {
     "encodings": {

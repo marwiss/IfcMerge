@@ -5,8 +5,8 @@
   "conflicts": [],
   "renumbered": [],
   "ifcmerge": {
-    "agrees": null,
-    "reason": "The reference result is not yet made."
+    "agrees": false,
+    "reason": "ifcmerge writes theirs' raw Windows-1251 bytes as they are, in a file of edition 1. The encoding is scored from the letters, and the output writes the Russian names with \\X2\\ (rules 2.6, 2.7, 10.3)."
   },
   "stats": {
     "encodings": {

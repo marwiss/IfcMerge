@@ -5,8 +5,8 @@
   "conflicts": [],
   "renumbered": [],
   "ifcmerge": {
-    "agrees": null,
-    "reason": "The reference result is not yet made."
+    "agrees": false,
+    "reason": "ifcmerge takes theirs' other forms of the point, the references and the dimension as changes and writes them; it keeps the depth as 2500. Numbers and references compare by value, so theirs changed nothing (rules 2.8)."
   },
   "stats": {
     "encodings": {

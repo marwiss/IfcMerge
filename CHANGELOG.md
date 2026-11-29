@@ -18,7 +18,8 @@ can be kept without comparing files. The same text goes into the notes of the ta
 - New in `stats`: `encodings`, `edition` and `reencoded`.
 - The command line takes `--encoding INPUT=NAME` (Python).
 - The corpus has 52 cases (new: 45 to 52, escape forms, Windows-1252, NFC and NFD, number forms, the lowest
-  edition, equal changes in other forms, Windows-1250 and Windows-1251; ifcmerge's references to come).
+  edition, equal changes in other forms, Windows-1250 and Windows-1251, with ifcmerge's reference results, which
+  differ on purpose: `docs/rules.md` section 12, decisions 14 and 15).
 - Tables (`tools/text_tables.py`): the single-byte encodings with the class of each character, the alphabets that
   score them, and the data of Unicode NFC (Unicode 16.0, under the Unicode License v3).
 

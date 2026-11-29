@@ -5,8 +5,8 @@
   "conflicts": [],
   "renumbered": [],
   "ifcmerge": {
-    "agrees": null,
-    "reason": "The reference result is not yet made."
+    "agrees": false,
+    "reason": "ifcmerge writes base's header, of edition 3 (4;1), with ours' raw ä, so a reader of theirs' edition 2 may not read it. The output follows the lowest edition among the inputs, 3;1, and writes the ä with \\X2\\ (rules 10.2, 10.3)."
   },
   "stats": {
     "encodings": {

@@ -587,6 +587,8 @@ not, the rule here is kept as a deliberate difference. `test/run.js` checks ever
 | 11 | Guards for STEP ids (4.4; cases 29, 30) | Handles a guard as an ordinary addition: renumbers and so moves it, and writes every guard. | **Kept**: guards are taken out of the merge, raise the floor for new ids, and only the highest is written, unchanged, where needed. |
 | 12 | Sides that are no edit in place (8, 9.5; cases 31, 32) | Fails on a side written anew one instance at a time; merges a schema change and writes base's schema. | **Kept**: one conflict on the whole file in both cases. |
 | 13 | GlobalIds (5.1, 9.6; cases 33, 34) | Takes a GlobalId changed on one side, and writes two records with one GlobalId. | **Kept**: both are conflicts. |
+| 14 | Values in other forms (1, 2.8, 5.2; cases 45, 47, 48, 50) | Compares values as they are written: a string or number written in another form is a change, and two equal changes in different forms are a conflict. | **Kept**: values compare in their normalized form, base's text stays where no side changed a value, and equal changes are written in the fixed form. |
+| 15 | Encodings and editions (2.6, 10.2, 10.3; cases 46, 49, 51, 52) | Writes raw bytes as they are, also raw Windows-1252, -1250 or -1251 in a file of edition 1, and base's header with its edition. | **Kept**: the encoding of each file is decided, the output is UTF-8 in the lowest edition among the inputs, and below edition 3 raw characters in strings are written with `\X2\`. |
 
 Reports also differ in form, on purpose: ifcmerge numbers attributes from 1 (here from 0, like the rules), shows the
 renumbered side's values after renumbering (here as written in its file, 9.1), and names the deleted entity for a

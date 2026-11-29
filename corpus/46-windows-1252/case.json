@@ -5,8 +5,8 @@
   "conflicts": [],
   "renumbered": [],
   "ifcmerge": {
-    "agrees": null,
-    "reason": "The reference result is not yet made."
+    "agrees": false,
+    "reason": "ifcmerge writes theirs' raw Windows-1252 bytes as they are, in a file of edition 1, which allows only ASCII. The output is UTF-8 and writes the two names with \\X2\\ (rules 2.6, 10.3)."
   },
   "stats": {
     "encodings": {
