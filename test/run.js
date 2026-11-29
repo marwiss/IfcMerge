@@ -301,7 +301,28 @@ function parserChecks() {
   console.log('  ok');
 }
 
+/** Attribute names in conflicts (rules 9.1): by the schema that base names, in the header by ISO 10303-21. */
+function nameChecks() {
+  console.log('attribute names');
+  const file = (schema, author, type, name, last) => "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\n" +
+    "FILE_NAME('','',('" + author + "'),(''),'','','');\nFILE_SCHEMA(('" + schema + "'));\nENDSEC;\nDATA;\n#1=" + type +
+    "('0aBcDeFgHiJkLmNoPqRsTu',$,'" + name + "',$,$,$,$,$," + last + ');\nENDSEC;\nEND-ISO-10303-21;\n';
+  // Both sides change the author, the wall's name (2) and its last attribute (8: PredefinedType from IFC4 on;
+  // IfcWall has only eight attributes in IFC2X3).
+  for (const [schema, type, want] of [['IFC4', 'IFCWALL', ['Name', 'PredefinedType']],
+    ['IFC4X3_ADD2', 'IFCWALL', ['Name', 'PredefinedType']], ['IFC2X3', 'IFCWALL', ['Name', null]],
+    ['ifc4', 'IfcWall', ['Name', 'PredefinedType']], ['IFC4X1', 'IFCWALL', [null, null]],
+    ['IFC4', 'IFCNOSUCHTYPE', [null, null]]]) {
+    const r = M.merge(file(schema, '', type, 'a', '.STANDARD.'), file(schema, 'x', type, 'b', '.MOVABLE.'),
+      file(schema, 'y', type, 'c', '.PARTITIONING.'));
+    const got = r.conflicts.map((c) => c.attributeName);
+    check('names in ' + schema + ' for ' + type, json(got) === json(['author', ...want]), json(got));
+  }
+  console.log('  ok');
+}
+
 parserChecks();
+nameChecks();
 const dirs = fs.readdirSync(CORPUS).filter((d) => fs.existsSync(path.join(CORPUS, d, 'case.json'))).sort();
 for (const d of dirs) runCase(path.join(CORPUS, d));
 console.log('\nifcmerge reference: ' + tally.agrees.length + ' agree, ' + tally.differs.length + ' differ on purpose (' +

@@ -269,6 +269,10 @@ def random_case(rng, bases):
             odd = rng.choice(rels)
             p = model['entities'][odd].index('(')
             model['entities'][odd] = rng.choice(ODD_CASE)(model['entities'][odd][:p]) + model['entities'][odd][p:]
+    if rng.random() < 0.15:  # another schema in all three files: other tables, or none (rules 5.4, 9.1)
+        at = next((i for i, h in enumerate(model['header']) if h.upper().startswith('FILE_SCHEMA(')), None)
+        if at is not None:
+            model['header'][at] = "FILE_SCHEMA(('%s'))" % rng.choice(['IFC2X3', 'IFC4X3_ADD2', 'IFC4X1', 'ifc4'])
     ids = list(model['entities'])
     hot = rng.sample(ids, min(len(ids), 8))
     top = max(ids) + 1
@@ -365,7 +369,7 @@ def main() -> int:
             print('node test/cross.js failed:\n' + p.stderr)
             return 2
         js = json.loads((tmp / 'results.json').read_text('utf-8'))
-        failures = 0
+        failures = named = 0
         kinds = {}
         seen = {'merged': 0, 'conflicts': 0, 'partial': 0, 'error': 0, 'renumbered': 0, 'resolved': 0, 'setMerges': 0}
         for i, job in enumerate(jobs):
@@ -390,13 +394,15 @@ def main() -> int:
             seen['merged' if py['ok'] else 'partial' if py['text'] else 'conflicts'] += 1
             for c in py['conflicts']:
                 kinds[c['kind']] = kinds.get(c['kind'], 0) + 1
+                named += c['attributeName'] is not None
             for k in ('renumbered', 'resolved', 'setMerges'):
                 seen[k] += 1 if py['stats'][k] else 0
         print(f'{len(jobs)} merges ({corpus_jobs} from the corpus, {args.count} random with seed {args.seed}): '
               f'{seen["merged"]} merged, {seen["conflicts"]} failed on conflicts, {seen["partial"]} partial, '
               f'{seen["error"]} did not read; {seen["renumbered"]} renumbered, {seen["setMerges"]} merged sets, '
               f'{seen["resolved"]} resolved owner histories')
-        print('conflicts by kind: ' + ', '.join(f'{k} {n}' for k, n in sorted(kinds.items())))
+        print('conflicts by kind: ' + ', '.join(f'{k} {n}' for k, n in sorted(kinds.items()))
+              + f'; {named} with an attribute name')
         print(f'{failures} differences between JavaScript and Python')
         if failures and not args.keep:
             print('run again with --keep to inspect the files')

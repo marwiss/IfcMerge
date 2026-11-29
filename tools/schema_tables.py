@@ -1,14 +1,16 @@
 """
-Writes the tables of set attributes (docs/rules.md 5.4) into src/ifcmerge.js and python/ifcmerge_py/core.py, from
-buildingSMART's EXPRESS schemas:
+Writes the schema tables into src/ifcmerge.js and python/ifcmerge_py/core.py, from buildingSMART's EXPRESS schemas:
+the set attributes (docs/rules.md 5.4) and the attribute names (docs/rules.md 9.1).
 
-    python -I tools/set_attributes.py IFC2X3=<IFC2X3_TC1.exp> IFC4=<IFC4_ADD2_TC1.exp> IFC4X3=<IFC4X3_ADD2.exp> [--check]
+    python -I tools/schema_tables.py IFC2X3=<IFC2X3_TC1.exp> IFC4=<IFC4_ADD2_TC1.exp> IFC4X3=<IFC4X3_ADD2.exp> [--check]
 
 The schema files are read only and never checked in: IFC2X3_TC1.exp and IFC4_ADD2_TC1.exp are in reference_schemas/
 of github.com/buildingSMART/IFC4.3.x-development, and the IFC 4.3 file in annex A of its documentation. The tables are
-facts taken from them, with the source named in the generated code. For every entity that can have instances they hold
-the indexes of its attributes, inherited ones first, that are membership sets (rules 5.4): a SET or a BAG, directly,
-through a defined type or through a SELECT with such a member, that is
+facts taken from them, with the source named in the generated code.
+
+The set tables hold, for every entity that can have instances, the indexes of its attributes, inherited ones first,
+that are membership sets (rules 5.4): a SET or a BAG, directly, through a defined type or through a SELECT with such a
+member, that is
 
 - an attribute of a relationship: a subtype of IfcRelationship, or an entity whose name ends with RELATIONSHIP; or
 - a set of properties, quantities, property templates, material constituents or property set definitions (subtypes of
@@ -16,7 +18,13 @@ through a defined type or through a SELECT with such a member, that is
   layered items (IfcLayeredItem).
 
 Sets of geometry, topology, styles, units and the like stay values: two sides that replace a member would otherwise get
-both. With --check nothing is written, and the exit code says whether the files hold the tables these schemas give.
+both.
+
+The names are one table for the three schemas: per entity its parent and the names of its own explicit attributes,
+with a digit first that says which schemas have that line (1 IFC2X3, 2 IFC4, 4 IFC4X3, added up). A redeclared
+attribute keeps its inherited name and place, so it is not listed again.
+
+With --check nothing is written, and the exit code says whether the files hold the tables these schemas give.
 """
 import re
 import sys
@@ -24,8 +32,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TARGETS = {
-    ROOT / 'src' / 'ifcmerge.js': ('  // BEGIN SET ATTRIBUTES', '  // END SET ATTRIBUTES', 'js'),
-    ROOT / 'python' / 'ifcmerge_py' / 'core.py': ('# BEGIN SET ATTRIBUTES', '# END SET ATTRIBUTES', 'py'),
+    ROOT / 'src' / 'ifcmerge.js': ('  // BEGIN SCHEMA TABLES', '  // END SCHEMA TABLES', 'js'),
+    ROOT / 'python' / 'ifcmerge_py' / 'core.py': ('# BEGIN SCHEMA TABLES', '# END SCHEMA TABLES', 'py'),
 }
 KEYS = ('IFC2X3', 'IFC4', 'IFC4X3')
 FAMILIES = ('IFCPROPERTY', 'IFCPHYSICALQUANTITY', 'IFCPROPERTYTEMPLATE', 'IFCMATERIALCONSTITUENT',
@@ -39,6 +47,10 @@ _ENTITY = re.compile(r'\bENTITY\s+(\w+)(.*?)\bEND_ENTITY\s*;', re.S)
 _PARENT = re.compile(r'\bSUBTYPE\s+OF\s*\(\s*(\w+)\s*\)')
 _SECTION = re.compile(r'^\s*(DERIVE|INVERSE|UNIQUE|WHERE)\b', re.M)
 _AGGREGATE = re.compile(r'^(SET|BAG|LIST|ARRAY)\s*\[[^\]]*\]\s*OF\s+(?:UNIQUE\s+)?(\w+)', re.S)
+
+
+def redeclared(left: str) -> bool:
+    return left.upper().startswith('SELF\\')
 
 
 class Schema:
@@ -69,7 +81,7 @@ class Schema:
             _, parent, own = self.entities[name]
             attrs = list(self.attributes(parent)) if parent else []
             for left, kind in own:
-                if left.upper().startswith('SELF\\'):
+                if redeclared(left):
                     short = left.split('.')[-1].upper()
                     at = next(i for i, (n, _) in enumerate(attrs) if n.upper() == short)
                     attrs[at] = (attrs[at][0], kind)
@@ -116,30 +128,56 @@ class Schema:
                 out[name] = found
         return out
 
+    def name_lines(self) -> list:
+        """'ENTITY:PARENT:Name,Name' for every entity with a parent or attributes of its own."""
+        out = []
+        for name, (_, parent, own) in sorted(self.entities.items()):
+            names = [left for left, _ in own if not redeclared(left)]
+            if parent or names:
+                out.append(f"{name}:{parent or ''}:{','.join(names)}")
+        return out
+
 
 def encoded(t: dict) -> list:
     return [f"{name}:{','.join(map(str, found))}" for name, found in sorted(t.items())]
 
 
+def names(schemas: dict) -> list:
+    """The name lines of all schemas, each once, with the sum of the bits of the schemas that have it first."""
+    bits = {}
+    for n, s in enumerate(schemas.values()):
+        for line in s.name_lines():
+            bits[line] = bits.get(line, 0) | 1 << n
+    return [f'{bits[line]}{line}' for line in sorted(bits)]
+
+
+def wrapped(items: list) -> list:
+    """The items joined with ';', cut into pieces of about 100 characters at item boundaries."""
+    parts, cur = [], ''
+    for item in items:
+        if cur and len(cur) + len(item) + 1 > 100:
+            parts.append(cur)
+            cur = ''
+        cur += item + ';'
+    parts.append(cur.rstrip(';'))
+    return parts
+
+
 def block(schemas: dict, lang: str) -> list:
-    """The lines between the markers: the source of each table, then one wrapped string per schema."""
+    """The lines between the markers: the sources, the set table of each schema, then the names."""
     c = '  //' if lang == 'js' else '#'
-    lines = [f"{c} Generated by tools/set_attributes.py from buildingSMART's EXPRESS schemas; do not edit by hand. Each",
-             f'{c} table lists, per entity, the indexes of its membership sets (docs/rules.md 5.4). Sources, (c) buildingSMART',
-             f'{c} International Limited, used in software development with attribution: IFC2X3 and IFC4 from',
-             f'{c} reference_schemas/ in github.com/buildingSMART/IFC4.3.x-development, IFC4X3 from annex A of the IFC 4.3',
-             f'{c} documentation.']
+    lines = [f"{c} Generated by tools/schema_tables.py from buildingSMART's EXPRESS schemas; do not edit by hand.",
+             f'{c} SET_TABLES lists, per entity, the indexes of its membership sets (docs/rules.md 5.4); ATTRIBUTE_NAMES',
+             f'{c} lists, per entity, its parent and the names of its own explicit attributes, after a digit for the',
+             f'{c} schemas that have that line: 1 IFC2X3, 2 IFC4, 4 IFC4X3, added up (docs/rules.md 9.1). Sources,',
+             f'{c} (c) buildingSMART International Limited, used in software development with attribution: IFC2X3 and',
+             f'{c} IFC4 from reference_schemas/ in github.com/buildingSMART/IFC4.3.x-development, IFC4X3 from annex A',
+             f'{c} of the IFC 4.3 documentation.']
     for key, s in schemas.items():
         lines.append(f'{c}   {key}: schema {s.name}, file {s.file}')
     lines.append('  const SET_TABLES = {' if lang == 'js' else 'SET_TABLES = {')
     for n, (key, s) in enumerate(schemas.items()):
-        parts, cur = [], ''
-        for item in encoded(s.table()):
-            if cur and len(cur) + len(item) + 1 > 100:
-                parts.append(cur)
-                cur = ''
-            cur += item + ';'
-        parts.append(cur.rstrip(';'))
+        parts = wrapped(encoded(s.table()))
         if lang == 'js':
             lines.append(f'    {key}:')
             lines += [f"      '{p}'" + (' +' if i < len(parts) - 1 else (',' if n < len(schemas) - 1 else ''))
@@ -148,6 +186,13 @@ def block(schemas: dict, lang: str) -> list:
             lines.append(f"    '{key}': (")
             lines += [f"        '{p}'" + ('),' if i == len(parts) - 1 else '') for i, p in enumerate(parts)]
     lines.append('  };' if lang == 'js' else '}')
+    parts = wrapped(names(schemas))
+    if lang == 'js':
+        lines.append('  const ATTRIBUTE_NAMES =')
+        lines += [f"    '{p}'" + (' +' if i < len(parts) - 1 else ';') for i, p in enumerate(parts)]
+    else:
+        lines.append('ATTRIBUTE_NAMES = (')
+        lines += [f"    '{p}'" + (')' if i == len(parts) - 1 else '') for i, p in enumerate(parts)]
     return lines
 
 
@@ -169,7 +214,9 @@ def main(argv) -> int:
         print(f"{target.relative_to(ROOT)}: {'up to date' if new == text else 'differs' if check else 'written'}")
     for key, s in schemas.items():
         t = s.table()
-        print(f'{key} ({s.name}): {len(t)} entities with {sum(map(len, t.values()))} membership sets')
+        print(f'{key} ({s.name}): {len(t)} entities with {sum(map(len, t.values()))} membership sets, '
+              f'{len(s.name_lines())} entities with names')
+    print(f'{len(names(schemas))} name lines for the three schemas')
     return 0 if same or not check else 1
 
 

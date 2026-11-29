@@ -9,6 +9,7 @@
       "id": 99,
       "entity": null,
       "attribute": 0,
+      "attributeName": null,
       "ref": 86,
       "base": null,
       "ours": "IFCWALL('1MergeCorpusGuid000020',#5,'Wall 4',$,$,#79,#85,$,.STANDARD.)",

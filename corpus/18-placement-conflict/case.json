@@ -9,6 +9,7 @@
       "id": 42,
       "entity": "IFCLOCALPLACEMENT",
       "attribute": 1,
+      "attributeName": "RelativePlacement",
       "ref": null,
       "base": "#41",
       "ours": "#78",

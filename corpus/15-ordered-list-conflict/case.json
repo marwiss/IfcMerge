@@ -9,6 +9,7 @@
       "id": 33,
       "entity": "IFCCARTESIANPOINT",
       "attribute": 0,
+      "attributeName": "Coordinates",
       "ref": null,
       "base": "(2000.,100.)",
       "ours": "(2000.,150.)",

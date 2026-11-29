@@ -104,10 +104,24 @@ function text(m, eol = '\n') {
   return lines.join(eol);
 }
 
+// The attribute names of the IFC4 types and header records that the conflicts below name, written out by hand from the
+// IFC4 documentation and ISO 10303-21 (rules 9.1), so that the corpus checks the generated tables.
+const ROOT = ['GlobalId', 'OwnerHistory', 'Name', 'Description'];
+const NAMES = {
+  IFCWALL: [...ROOT, 'ObjectType', 'ObjectPlacement', 'Representation', 'Tag', 'PredefinedType'],
+  IFCRELDEFINESBYPROPERTIES: [...ROOT, 'RelatedObjects', 'RelatingPropertyDefinition'],
+  IFCRELNESTS: [...ROOT, 'RelatingObject', 'RelatedObjects'],
+  IFCCARTESIANPOINT: ['Coordinates'],
+  IFCLOCALPLACEMENT: ['PlacementRelTo', 'RelativePlacement'],
+  IFCSHAPEREPRESENTATION: ['ContextOfItems', 'RepresentationIdentifier', 'RepresentationType', 'Items'],
+  FILE_DESCRIPTION: ['description', 'implementation_level']
+};
+
 // deletedBy: for a reference to a deleted entity it is stated per case; for delete-modify it is the side without a value.
 const conflict = (kind, id, entity, attribute, base, ours, theirs, ref = null, deletedBy = null, section = 'data') =>
-  ({ kind, section, id, entity, attribute, ref, base, ours, theirs,
-    deletedBy: kind === 'delete-modify' ? (ours === null ? 'ours' : 'theirs') : deletedBy });
+  ({ kind, section, id, entity, attribute,
+    attributeName: entity === null || attribute === null ? null : NAMES[entity][attribute],
+    ref, base, ours, theirs, deletedBy: kind === 'delete-modify' ? (ours === null ? 'ours' : 'theirs') : deletedBy });
 
 /** The renumbering of the ids from .. to, to first and upwards, as the pairs [old id, new id]. */
 const pairs = (from, to, first) => Array.from({ length: to - from + 1 }, (_, i) => [from + i, first + i]);
@@ -708,6 +722,19 @@ add({
     theirs.e.set(77, 'IFCEXTRUDEDAREASOLID(#35,#14,#12,800.)');
     setAttr(theirs, 37, 3, '(#36,#77)');
     return { ours, theirs, conflicts: [conflict('attribute', 37, 'IFCSHAPEREPRESENTATION', 3, '(#36)', '(#36,#77)', '(#36,#77)')] };
+  }
+});
+
+add({
+  name: '39-header-conflict',
+  description: 'Ours sets the view definition in FILE_DESCRIPTION to ReferenceView, theirs to CoordinationView. Two different changes to one header attribute are a conflict, and the conflict names the attribute as ISO 10303-21 does (description).',
+  build(base) {
+    const ours = clone(base), theirs = clone(base);
+    ours.header[0] = "FILE_DESCRIPTION(('ViewDefinition [ReferenceView]'),'2;1')";
+    theirs.header[0] = "FILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1')";
+    return { ours, theirs, conflicts: [conflict('attribute', 'FILE_DESCRIPTION', 'FILE_DESCRIPTION', 0,
+      "('ViewDefinition [DesignTransferView]')", "('ViewDefinition [ReferenceView]')", "('ViewDefinition [CoordinationView]')",
+      null, null, 'header')] };
   }
 });
 

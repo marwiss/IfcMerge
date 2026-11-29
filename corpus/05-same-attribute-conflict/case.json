@@ -9,6 +9,7 @@
       "id": 59,
       "entity": "IFCWALL",
       "attribute": 2,
+      "attributeName": "Name",
       "ref": null,
       "base": "'Wall 3'",
       "ours": "'Wall 3 north'",

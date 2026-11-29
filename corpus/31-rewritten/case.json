@@ -9,6 +9,7 @@
       "id": null,
       "entity": null,
       "attribute": null,
+      "attributeName": null,
       "ref": null,
       "base": null,
       "ours": null,

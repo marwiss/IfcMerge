@@ -9,6 +9,7 @@
       "id": 37,
       "entity": "IFCSHAPEREPRESENTATION",
       "attribute": 3,
+      "attributeName": "Items",
       "ref": null,
       "base": "(#36)",
       "ours": "(#36,#77)",

@@ -419,8 +419,31 @@ def parser_checks():
     print('  ok')
 
 
+def name_checks():
+    """Attribute names in conflicts (rules 9.1): by the schema that base names, in the header by ISO 10303-21."""
+    print('attribute names')
+
+    def file(schema, author, type_, name, last):
+        return ("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('','',('%s'),(''),'','','');\n"
+                "FILE_SCHEMA(('%s'));\nENDSEC;\nDATA;\n#1=%s('0aBcDeFgHiJkLmNoPqRsTu',$,'%s',$,$,$,$,$,%s);\n"
+                "ENDSEC;\nEND-ISO-10303-21;\n" % (author, schema, type_, name, last))
+
+    # Both sides change the author, the wall's name (2) and its last attribute (8: PredefinedType from IFC4 on;
+    # IfcWall has only eight attributes in IFC2X3).
+    for schema, type_, want in [('IFC4', 'IFCWALL', ['Name', 'PredefinedType']),
+                                ('IFC4X3_ADD2', 'IFCWALL', ['Name', 'PredefinedType']),
+                                ('IFC2X3', 'IFCWALL', ['Name', None]), ('ifc4', 'IfcWall', ['Name', 'PredefinedType']),
+                                ('IFC4X1', 'IFCWALL', [None, None]), ('IFC4', 'IFCNOSUCHTYPE', [None, None])]:
+        r = M.merge(file(schema, '', type_, 'a', '.STANDARD.'), file(schema, 'x', type_, 'b', '.MOVABLE.'),
+                    file(schema, 'y', type_, 'c', '.PARTITIONING.'))
+        got = [c['attributeName'] for c in r['conflicts']]
+        check(f'names in {schema} for {type_}', got == ['author'] + want, dumps(got))
+    print('  ok')
+
+
 def main() -> int:
     parser_checks()
+    name_checks()
     folders = sorted(d for d in CORPUS.iterdir() if (d / 'case.json').exists())
     for d in folders:
         run_case(d)

@@ -9,6 +9,7 @@
       "id": 79,
       "entity": "IFCRELDEFINESBYPROPERTIES",
       "attribute": 4,
+      "attributeName": "RelatedObjects",
       "ref": 49,
       "base": null,
       "ours": null,

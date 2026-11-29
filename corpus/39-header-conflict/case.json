@@ -1,0 +1,24 @@
+{
+  "name": "39-header-conflict",
+  "description": "Ours sets the view definition in FILE_DESCRIPTION to ReferenceView, theirs to CoordinationView. Two different changes to one header attribute are a conflict, and the conflict names the attribute as ISO 10303-21 does (description).",
+  "expected": "conflict",
+  "conflicts": [
+    {
+      "kind": "attribute",
+      "section": "header",
+      "id": "FILE_DESCRIPTION",
+      "entity": "FILE_DESCRIPTION",
+      "attribute": 0,
+      "attributeName": "description",
+      "ref": null,
+      "base": "('ViewDefinition [DesignTransferView]')",
+      "ours": "('ViewDefinition [ReferenceView]')",
+      "theirs": "('ViewDefinition [CoordinationView]')",
+      "deletedBy": null
+    }
+  ],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": true
+  }
+}
