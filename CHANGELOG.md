@@ -7,7 +7,7 @@ can be kept without comparing files. The same text goes into the notes of the ta
 
 ## 0.8.0 (2026-11-30)
 
-- `src/ifc3way.js`: changed since 0.7.1 only in its version number.
+- `src/ifc3way.js`: SHA-256 `8253c1c17eb2e5da98d3b4ab94db84bb0a1ffeb3c2b25836333a3037e97a6323`. Changed since 0.7.1 only in its version number.
 - New: optional speedups for the Python version, in Rust (`speedups/`, the package `ifc-three-way-merge-speedups`
   with the module `ifc3way_speedups`). When the speedups of the same version are installed, `ifc3way` reads the DATA
   section of a file in one pass in Rust; without them, with another version, or with the environment variable

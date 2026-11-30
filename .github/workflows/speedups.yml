@@ -5,7 +5,6 @@ name: speedups
 on:
   push:
     tags: ['v*']
-    branches: ['rust']
   workflow_dispatch:
 
 permissions:
