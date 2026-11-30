@@ -3649,18 +3649,40 @@
     const pair = (b, s) => { pairB[b] = s; pairS[s] = b; };
     const block = (blocked, i, key) => { if (blocked[i] === 0) { blocked[i] = 1; stats.blocked[key]++; } };
 
-    // 14.1 Rooted pairs: a GlobalId that begins exactly one record in each file.
-    const gids = (n, rec) => {
-      const m = new Map();
+    // One pass over each file, in its source without slicing the records: the GlobalId each record begins with (5.1),
+    // and which records another record of the file refers to (14.3).
+    const scan = (S, n) => {
+      const byGid = new Map(), hasGid = new Uint8Array(n), referred = new Uint8Array(n);
       for (let i = 0; i < n; i++) {
-        const r = rec(i);
-        if (r === null) continue;
-        const g = gidOf(r);
-        if (g !== null) m.set(g, m.has(g) ? -1 : i);
+        if (hidden(S, i)) continue;
+        let x, from, to;
+        if (S.dirty !== null && (S.flags[i] & DIRTY) !== 0) { x = S.dirty.get(i); from = 0; to = x.length; }
+        else { x = S.srcs[S.src === null ? 0 : S.src[i]]; from = S.starts[i]; to = S.ends[i]; }
+        const p = x.indexOf('(', from);
+        if (p > from && p + 25 < to && x.charCodeAt(p + 1) === QUOTE && x.charCodeAt(p + 24) === QUOTE) {
+          const c = x.charCodeAt(p + 25);
+          if (c === COMMA || c === CLOSE) {
+            const g = x.slice(p + 1, p + 25);
+            if (GLOBAL_ID.test(g)) { hasGid[i] = 1; byGid.set(g, byGid.has(g) ? -1 : i); }
+          }
+        }
+        for (let j = from; j < to; j++) {
+          const c = x.charCodeAt(j);
+          if (c === QUOTE) { const e = stringEnd(x, j, to + 1); if (e < 0) break; j = e; continue; }
+          if (c !== HASH) continue;
+          let id = 0, e = j + 1;
+          for (; e < to; e++) { const d = x.charCodeAt(e); if (d < 48 || d > 57) break; id = id * 10 + d - 48; }
+          if (e > j + 1) { const k = at(S, id); if (k >= 0 && k !== i) referred[k] = 1; }
+          j = e - 1;
+        }
       }
-      return m;
+      return { byGid, hasGid, referred };
     };
-    const byGidB = gids(nB, recB), byGidS = gids(nS, recS);
+    const scanB = scan(SB, nB), scanS = scan(SS, nS);
+    const gidB = scanB.hasGid, gidS = scanS.hasGid;
+
+    // 14.1 Rooted pairs: a GlobalId that begins exactly one record in each file.
+    const byGidB = scanB.byGid, byGidS = scanS.byGid;
     let front = [];
     for (const [g, b] of byGidB) {
       const s = byGidS.get(g);
@@ -3670,10 +3692,11 @@
     // 14.2 Pairs through references, in rounds; every proposal of a round is read before any is decided.
     const propB = new Int32Array(nB), propS = new Int32Array(nS);  // 0 none, partner + 1, or -1 for two partners
     const ra = [], rb = [];
-    let known_ = [];
+    // The references of the pairs found through references, kept from their test: pair k's from knownAt[k] on.
+    let knownB = [], knownS = [], knownAt = null;
     const rounds = (start) => {
       let pairs = start;
-      known_ = [];
+      knownAt = null;
       while (pairs.length > 0) {
         const touchedB = [], touchedS = [];
         const propose = (x, y) => {
@@ -3684,26 +3707,25 @@
           propB[x] = px === 0 || px === y + 1 ? y + 1 : -1;
           propS[y] = py === 0 || py === x + 1 ? x + 1 : -1;
         };
-        const proposeRefs = (refsB, refsS) => {
-          for (let k = 0; k < refsB.length; k++) {
+        const proposeRefs = (refsB, refsS, from, to) => {
+          for (let k = from; k < to; k++) {
             const x = at(SB, refsB[k]), y = at(SS, refsS[k]);
             if (x >= 0 && y >= 0) propose(x, y);
           }
         };
         for (let k = 0; k < pairs.length; k += 2) {
           // A pair found through references has equal masked texts, and its references are kept from that test.
-          const known = known_[k >> 1];
-          if (known !== undefined) { proposeRefs(known[0], known[1]); continue; }
+          if (knownAt !== null) { proposeRefs(knownB, knownS, knownAt[k >> 1], knownAt[(k >> 1) + 1]); continue; }
           const xb = recB(pairs[k]), ys = recS(pairs[k + 1]);
           const n = maskedEqual(xb, ys, ra, rb);
-          if (n > 0) { proposeRefs(ra, rb); continue; }
+          if (n > 0) { proposeRefs(ra, rb, 0, n); continue; }
           if (n === 0) continue;
           if (xb.charCodeAt(0) === OPEN || ys.charCodeAt(0) === OPEN) continue;
           const px = splitRecord(xb), py = splitRecord(ys);
           if (px === null || py === null || upper(px.type) !== upper(py.type) || px.attrs.length !== py.attrs.length) continue;
-          for (let a = 0; a < px.attrs.length; a++) if (maskedEqual(px.attrs[a], py.attrs[a], ra, rb) > 0) proposeRefs(ra, rb);
+          for (let a = 0; a < px.attrs.length; a++) { const m = maskedEqual(px.attrs[a], py.attrs[a], ra, rb); if (m > 0) proposeRefs(ra, rb, 0, m); }
         }
-        const next = [], nextKnown = [];
+        const next = [], nextB = [], nextS = [], nextAt = [0];
         for (const x of touchedB) {
           const p = propB[x];
           propB[x] = 0;
@@ -3712,55 +3734,37 @@
           if (propS[y] !== x + 1) continue;  // y is named with two partners: blocked below
           if (pairB[x] >= 0 || pairS[y] >= 0) { stats.contradicted++; continue; }
           if (blockedB[x] || blockedS[y]) continue;
-          const xb = recB(x), ys = recS(y);
-          if (gidOf(xb) !== null || gidOf(ys) !== null) continue;
+          if (gidB[x] || gidS[y]) continue;
           // Equal masked texts have the same type names, and so the same class.
-          const n = maskedEqual(xb, ys, ra, rb);
+          const n = maskedEqual(recB(x), recS(y), ra, rb);
           if (n < 0) continue;
           pair(x, y);
           stats.pairs.references++;
           next.push(x, y);
-          nextKnown.push(n > 0 ? [ra.slice(), rb.slice()] : [[], []]);
+          for (let k = 0; k < n; k++) { nextB.push(ra[k]); nextS.push(rb[k]); }
+          nextAt.push(nextB.length);
         }
         for (const y of touchedS) { if (propS[y] < 0) block(blockedS, y, 'side'); propS[y] = 0; }
         pairs = next;
-        known_ = nextKnown;
+        knownB = nextB; knownS = nextS; knownAt = nextAt;
       }
     };
     rounds(front);
     progress(0.5);
 
     // 14.3 Loose records: nothing in their own file refers to them; paired by a key that is unique in both files.
-    const referenced = (S, n, rec) => {
-      const r = new Uint8Array(n);
-      for (let i = 0; i < n; i++) {
-        const x = rec(i);
-        if (x === null || x.indexOf('#') < 0) continue;
-        const len = x.length;
-        for (let j = 0; j < len; j++) {
-          const c = x.charCodeAt(j);
-          if (c === QUOTE) { const e = stringEnd(x, j, len + 1); if (e < 0) break; j = e; continue; }
-          if (c !== HASH) continue;
-          let id = 0, e = j + 1;
-          for (; e < len; e++) { const d = x.charCodeAt(e); if (d < 48 || d > 57) break; id = id * 10 + d - 48; }
-          if (e > j + 1) { const k = at(S, id); if (k >= 0 && k !== i) r[k] = 1; }
-          j = e - 1;
-        }
-      }
-      return r;
-    };
-    const refB = referenced(SB, nB, recB), refS = referenced(SS, nS, recS);
+    const refB = scanB.referred, refS = scanS.referred;
     for (;;) {
       const keysB = new Map(), keysS = new Map();
       for (let x = 0; x < nB; x++) {
+        if (hidden(SB, x) || refB[x] || pairB[x] >= 0 || blockedB[x] || gidB[x]) continue;
         const rec = recB(x);
-        if (rec === null || refB[x] || pairB[x] >= 0 || blockedB[x] || gidOf(rec) !== null) continue;
         const key = mapRefs(rec, (id) => { const k = at(SB, id); return k >= 0 && pairB[k] >= 0 ? id : '?'; });
         keysB.set(key, keysB.has(key) ? -1 : x);
       }
       for (let y = 0; y < nS; y++) {
+        if (hidden(SS, y) || refS[y] || pairS[y] >= 0 || blockedS[y] || gidS[y]) continue;
         const rec = recS(y);
-        if (rec === null || refS[y] || pairS[y] >= 0 || blockedS[y] || gidOf(rec) !== null) continue;
         const key = mapRefs(rec, (id) => { const k = at(SS, id); return k >= 0 && pairS[k] >= 0 ? SB.ids[pairS[k]] : '?'; });
         keysS.set(key, keysS.has(key) ? -1 : y);
       }
