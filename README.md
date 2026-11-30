@@ -168,7 +168,7 @@ The package installs from a checkout with `pip install ./python`, or pinned to a
 repository:
 
 ```
-pip install "git+https://github.com/marwiss/ifc-three-way-merge@v0.8.0#subdirectory=python"
+pip install "git+https://github.com/marwiss/ifc-three-way-merge@v0.8.1#subdirectory=python"
 ```
 
 The package is pure Python and needs nothing else, also in Pyodide. Optional speedups in Rust read large files about

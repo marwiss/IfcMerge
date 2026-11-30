@@ -5,6 +5,14 @@ and what changed for a caller (new fields in the result, changed rules, fixes). 
 version, the corpus, the tests or the documentation says that the script is unchanged, so that a copy of the script
 can be kept without comparing files. The same text goes into the notes of the tag's release.
 
+## 0.8.1 (2026-11-30)
+
+- `src/ifc3way.js`: SHA-256 `5398400a91f866b88df55f922c1d630e84b73776aa1d4775dd05d2f3ce12a695`. Changed since 0.8.0.
+- Faster `align` in JavaScript: the GlobalIds and the references of each file are read in one pass, in the source
+  without slicing the records, and the references of new pairs are kept in flat lists. On a 176 MB model written
+  anew the median is about 15.5 s instead of 17.9 s, with the same output. The Python package and the speedups
+  changed only in their version number.
+
 ## 0.8.0 (2026-11-30)
 
 - `src/ifc3way.js`: SHA-256 `8253c1c17eb2e5da98d3b4ab94db84bb0a1ffeb3c2b25836333a3037e97a6323`. Changed since 0.7.1 only in its version number.
