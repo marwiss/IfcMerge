@@ -205,6 +205,20 @@ function runCase(dir) {
   // Determinism.
   const again = M.merge(base, ours, theirs, info.options);
   check('deterministic', again.text === r.text && json(again.conflicts) === json(r.conflicts));
+  // Models parsed once can be passed again: merge and align leave their inputs unchanged.
+  {
+    const PB = Lib.parse(base), PO = Lib.parse(ours), PT = Lib.parse(theirs);
+    const before = [PB, PO, PT].map((m) => Lib.serialize(m) + json(m.header) + m.maxId);
+    Lib.merge(PB, PO, PT, Object.assign({}, info.options, { chunks: true, partial: true }));
+    const a = Lib.align(PB, PO, { asModel: true, withMap: true });
+    const again2 = M.merge(PB, PO, PT, info.options);
+    const aligned = M.merge(PB, a.model, PT, Object.assign({}, info.options, { partial: true }));
+    const fresh = M.merge(Lib.parse(base), Lib.align(Lib.parse(base), Lib.parse(ours), { asModel: true }).model, Lib.parse(theirs),
+      Object.assign({}, info.options, { partial: true }));
+    check('models passed again give the same results and stay unchanged', again2.text === r.text
+      && json(again2.conflicts) === json(r.conflicts) && aligned.text === fresh.text && json(aligned.conflicts) === json(fresh.conflicts)
+      && json(before) === json([PB, PO, PT].map((m) => Lib.serialize(m) + json(m.header) + m.maxId)));
+  }
 
   // Properties: merge(base, x, base) = x, merge(base, base, x) = x, merge(base, x, x) = x (canonical, base's line breaks),
   // except where alone() says otherwise.
