@@ -5,6 +5,14 @@ and what changed for a caller (new fields in the result, changed rules, fixes). 
 version, the corpus, the tests or the documentation says that the script is unchanged, so that a copy of the script
 can be kept without comparing files. The same text goes into the notes of the tag's release.
 
+## 0.7.1 (2026-11-30)
+
+- `src/ifc3way.js`: SHA-256 `86bdf509219bbb6bbb59d9d588fe9a7f67cc7318e48681e266146edc42aae130`. Changed since 0.7.0.
+- Faster `align` in JavaScript: records are sliced from the source when needed instead of held as millions of strings,
+  and references are scanned directly; on a 176 MB model written anew, 14 to 16 s instead of 17 to 22 s, with the same
+  output. `test/bench-align.js` takes `--lib` and reports the CPU time and the time of each step. The Python package
+  changed only in its version number.
+
 ## 0.7.0 (2026-11-30)
 
 - `src/ifc3way.js`: SHA-256 `b7ba2d54159910562b38bdf041c4e6fd400f5b92876e917bd5e2e423bed833d6`. Changed since 0.6.1.
