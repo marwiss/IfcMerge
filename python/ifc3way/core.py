@@ -18,6 +18,7 @@ The method follows the ifcmerge whitepaper (see README.md); no code was taken fr
 from __future__ import annotations
 
 import copy
+import os
 import re
 import time
 from array import array
@@ -26,7 +27,7 @@ from collections.abc import Mapping
 from itertools import chain, compress, islice, repeat
 from operator import itemgetter, lt, ne
 
-VERSION = '0.7.1'
+VERSION = '0.8.0'
 
 # Byte values.
 HASH, QUOTE, OPEN, CLOSE, STAR, COMMA, SLASH, SEMI, EQUALS = b"#'()*,/;="
@@ -254,6 +255,19 @@ _STMT = re.compile(rb"[\x00-\x20]*(#([1-9][0-9]{0,14}|0)=" + _REC + rb";)")
 
 _FAST_PIECE = 32 << 20
 
+# The optional speedups in Rust (package ifc-three-way-merge-speedups): the same statements as the fast path below,
+# read in one pass. Without them, with another version of them, or with IFC3WAY_PURE set, everything is Python, with
+# the same results.
+try:
+    if os.environ.get('IFC3WAY_PURE'):
+        raise ImportError
+    import ifc3way_speedups
+    # Only the speedups of the same version, which read exactly as this version does.
+    _data_statements = ifc3way_speedups.data_statements if ifc3way_speedups.__version__ == VERSION else None
+except ImportError:
+    _data_statements = None
+SPEEDUPS = _data_statements is not None
+
 
 def _fast_data(data: bytes, i: int, eol: bytes):
     """Reads the DATA section without stepping through it when every statement in it is already canonical and has
@@ -265,6 +279,13 @@ def _fast_data(data: bytes, i: int, eol: bytes):
     end = data.rfind(b'ENDSEC', i, end) if end >= 0 else -1
     if end < 0:
         return None
+    if _data_statements is not None:
+        found = _data_statements(data, i, end)
+        if found is None:
+            return None
+        ids = array('q')
+        ids.frombytes(found[1])
+        return found[0], ids, end
     stmts, ids, cut_at = [], array('q'), b';' + eol
     while i < end:
         cut = end

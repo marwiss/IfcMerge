@@ -657,6 +657,10 @@ errors (`test/cross.py` checks that):
   id_floor=0, encodings=None, edition='lowest', strings='keep')`, which returns a dict with the keys `ok`, `text`, `conflicts`, `resolved`, `renumbered` and `stats`.
   The conflicts are dicts with the fields of 9.1. `align(base, side, *, id_floor=0, encodings=None, with_map=False,
   as_model=False, on_progress=None)` returns a dict with `text`, `stats` and, when asked, `map` or `model` as above.
+- The package is pure Python. When the optional speedups in Rust of the same version are installed (the package
+  `ifc-three-way-merge-speedups`, module `ifc3way_speedups`), the DATA section is read with them, with the same
+  statements and ids as Python's own reading (`test/run.py` compares the two on the corpus and on changed copies);
+  the environment variable `IFC3WAY_PURE` turns them off.
 - Texts are `bytes` or `str`. Bytes are decoded as 2.6 says and give bytes in UTF-8; a `str` gives a `str`. `merge`
   takes `encodings` as a dict with the same keys and names. There is no `chunks` option, and `create_parser` reads when `end()` is called.
 - A file that does not read raises `ParseError`, with `line`, and in `merge` with `input` (`base`, `ours` or `theirs`).

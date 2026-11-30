@@ -1,0 +1,66 @@
+# Builds the optional speedups in Rust (speedups/) as wheels for Linux, Windows and macOS, runs the Python tests with
+# and without them on each system where the wheel runs natively, and attaches the wheels to the release of a tag.
+name: speedups
+
+on:
+  push:
+    tags: ['v*']
+    branches: ['rust']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wheels:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64, manylinux: auto, test: true }
+          - { os: ubuntu-latest, target: aarch64, manylinux: auto, test: false }
+          - { os: windows-latest, target: x64, manylinux: '', test: true }
+          - { os: macos-latest, target: universal2-apple-darwin, manylinux: '', test: true }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          args: --release --out dist -m speedups/Cargo.toml
+      - uses: actions/setup-node@v4
+        if: matrix.test
+        with:
+          node-version: '22'
+      - name: Tests with and without the speedups
+        if: matrix.test
+        shell: bash
+        run: |
+          python -m pip install --no-index --find-links dist ifc-three-way-merge-speedups
+          python -I -X utf8 test/run.py
+          python -I -X utf8 test/cross.py --count 100
+          IFC3WAY_PURE=1 python -I -X utf8 test/run.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.os }}-${{ matrix.target }}
+          path: dist
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: wheels
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Attach the wheels to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${GITHUB_REF_NAME}" dist/*.whl --repo "${GITHUB_REPOSITORY}" --clobber

@@ -1,0 +1,18 @@
+[package]
+name = "ifc3way-speedups"
+version = "0.8.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+description = "Optional speedups for ifc3way, the Python version of IFC Three-Way Merge"
+publish = false
+
+[lib]
+name = "ifc3way_speedups"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.27", features = ["extension-module", "abi3-py310"] }
+
+[profile.release]
+lto = true
+codegen-units = 1

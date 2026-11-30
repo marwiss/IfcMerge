@@ -612,6 +612,10 @@ def package_checks():
     check('same version in JavaScript and Python', js is not None and js.group(1) == M.__version__,
           js.group(1) if js else 'no VERSION in src/ifc3way.js')
     check('python/LICENSE is LICENSE', (ROOT / 'python' / 'LICENSE').read_bytes() == (ROOT / 'LICENSE').read_bytes())
+    check('speedups/LICENSE is LICENSE', (ROOT / 'speedups' / 'LICENSE').read_bytes() == (ROOT / 'LICENSE').read_bytes())
+    cargo = re.search(r'^version = "([^"]*)"', (ROOT / 'speedups' / 'Cargo.toml').read_text('utf-8'), re.M)
+    check('the speedups carry the same version', cargo is not None and cargo.group(1) == M.__version__,
+          cargo.group(1) if cargo else 'no version in speedups/Cargo.toml')
     # CHANGELOG.md: the version has a section, and "unchanged since X" holds the script's SHA-256 at X.
     log = (ROOT / 'CHANGELOG.md').read_text('utf-8')
     check('CHANGELOG.md has the version', f'\n## {M.__version__} (' in log, M.__version__)
@@ -661,9 +665,57 @@ def same_value_checks():
     print(f'  ok: {tried} pairs, {equal} equal in other texts')
 
 
+def speedups_checks():
+    """With the optional speedups in Rust installed, their reading of a DATA section gives what the Python fast path
+    gives, on every corpus file and on many changed copies of them: the same statements and ids, or None for both."""
+    C = M.core
+    if not C.SPEEDUPS:
+        print('speedups: not installed, Python only')
+        return
+    print('speedups')
+    import random
+    rng = random.Random(11)
+    rust = C._data_statements
+
+    def both(data):
+        k = data.find(b'DATA;')
+        if k < 0:
+            return True
+        i, eol = k + 5, (b'\r\n' if b'\r\n' in data[:200] else b'\n')
+        C._data_statements = None
+        try:
+            want = C._fast_data(data, i, eol)
+        finally:
+            C._data_statements = rust
+        got = C._fast_data(data, i, eol)
+        if want is None or got is None:
+            return want is None and got is None
+        return want[0] == got[0] and list(want[1]) == list(got[1]) and want[2] == got[2]
+
+    files = [p.read_bytes() for d in sorted(CORPUS.iterdir()) for p in sorted(d.glob('*.ifc'))]
+    wrong = [n for n, data in enumerate(files) if not both(data)]
+    pieces = [b' ', b'\n', b'/', b'/* c */', b"'", b"''", b';', b'(', b')', b'#', b'#0', b'#007=', b'=', b'\t', b'\x00',
+              b'\xc3\xa4', b'A', b'0', b'$', b'.', b',', b'"']
+    tried = 0
+    for _ in range(4000):
+        data = rng.choice(files)
+        k = data.find(b'DATA;')
+        if k < 0:
+            continue
+        for _ in range(rng.randint(1, 3)):
+            at = rng.randrange(k + 5, len(data))
+            data = data[:at] + rng.choice(pieces) + data[at + rng.choice((0, 0, 1)):]
+        tried += 1
+        if not both(data):
+            wrong.append(data[k:k + 300])
+    check(f'speedups read DATA as Python does ({len(files)} files, {tried} changed copies)', not wrong, repr(wrong[:2]))
+    print('  ok')
+
+
 def main() -> int:
     parser_checks()
     name_checks()
+    speedups_checks()
     same_value_checks()
     package_checks()
     folders = sorted(d for d in CORPUS.iterdir() if (d / 'case.json').exists())

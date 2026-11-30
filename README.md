@@ -116,6 +116,7 @@ compare.
 | --- | --- |
 | `docs/rules.md` | the merge rules, complete enough to implement from; section 12 has the decisions taken from ifcmerge's reference results, section 13 the interfaces |
 | `src/ifc3way.js` | the JavaScript version: a classic script (no modules, no DOM) for browsers, Web Workers and Node's `vm`; one global `Ifc3Way` with `parse`, `createParser`, `merge` and `serialize` |
+| `speedups/` | optional speedups for the Python version in Rust: the reading of the DATA section, with the same result |
 | `python/` | the Python version: the package `ifc3way` (Python 3.10 or later, standard library only) with `parse`, `create_parser`, `merge` and `serialize`, and a command line |
 | `corpus/` | 62 cases with `base.ifc`, `ours.ifc`, `theirs.ifc`, `case.json`, the expected result (`expected.ifc`, or `partial.ifc` for the partial output of a case that fails) and ifcmerge's reference result; see `corpus/README.md` |
 | `bin/ifc3way.js` | the command line for Node, which loads `src/ifc3way.js` |
@@ -167,8 +168,14 @@ The package installs from a checkout with `pip install ./python`, or pinned to a
 repository:
 
 ```
-pip install "git+https://github.com/marwiss/ifc-three-way-merge@v0.7.1#subdirectory=python"
+pip install "git+https://github.com/marwiss/ifc-three-way-merge@v0.8.0#subdirectory=python"
 ```
+
+The package is pure Python and needs nothing else, also in Pyodide. Optional speedups in Rust read large files about
+three times as fast (a 176 MB model merges in 7 to 9 s instead of 16 to 19 s); `ifc3way` uses them when the same
+version is installed and gives the same results without them. Wheels for Linux, Windows and macOS are attached to each
+release from 0.8.0 (`pip install ifc_three_way_merge_speedups-<version>-...whl`), or build them with `pip install
+./speedups` (needs Rust). The environment variable `IFC3WAY_PURE` turns them off.
 
 ## Using IFC Three-Way Merge with git
 

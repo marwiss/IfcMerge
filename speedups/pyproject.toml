@@ -1,0 +1,17 @@
+# Optional speedups for the Python package ifc3way, in Rust. ifc3way uses them when they are installed and gives the
+# same results without them; it never needs them. Build with maturin, or install a wheel from the release:
+#   pip install ./speedups        (needs Rust)
+[build-system]
+requires = ["maturin>=1.5,<2"]
+build-backend = "maturin"
+
+[project]
+name = "ifc-three-way-merge-speedups"
+description = "Optional speedups for ifc3way, the Python version of IFC Three-Way Merge"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dynamic = ["version"]
+
+[tool.maturin]
+module-name = "ifc3way_speedups"

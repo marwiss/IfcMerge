@@ -5,6 +5,17 @@ and what changed for a caller (new fields in the result, changed rules, fixes). 
 version, the corpus, the tests or the documentation says that the script is unchanged, so that a copy of the script
 can be kept without comparing files. The same text goes into the notes of the tag's release.
 
+## 0.8.0 (2026-11-30)
+
+- `src/ifc3way.js`: changed since 0.7.1 only in its version number.
+- New: optional speedups for the Python version, in Rust (`speedups/`, the package `ifc-three-way-merge-speedups`
+  with the module `ifc3way_speedups`). When the speedups of the same version are installed, `ifc3way` reads the DATA
+  section of a file in one pass in Rust; without them, with another version, or with the environment variable
+  `IFC3WAY_PURE` set, it is Python as before, with the same results. On a 176 MB model the reading takes 3 to 4 s
+  instead of 11 to 13 s, a merge 7 to 9 s instead of 16 to 19 s, and less memory. Wheels for Linux (x86_64,
+  aarch64), Windows and macOS are attached to the release; `ifc3way` itself stays pure Python and runs everywhere,
+  also in Pyodide.
+
 ## 0.7.1 (2026-11-30)
 
 - `src/ifc3way.js`: SHA-256 `86bdf509219bbb6bbb59d9d588fe9a7f67cc7318e48681e266146edc42aae130`. Changed since 0.7.0.
