@@ -57,6 +57,8 @@ short:
   paired records when all their other text is equal, then loose records by their text; a record named with two
   partners pairs with none, and a record whose own text changed stays unpaired, so that the merge reads it as deleted
   and added and a guess never becomes a silent merge. The result is an edit in place of base that merges as usual.
+  Aligning an edit in place undoes ids swapped between records without a GlobalId and shows ids given out again, at
+  the price that changed records without a GlobalId read as deleted and added.
 - **Output** (10): canonical records, one per line, in ascending id order, with base's line breaks, in UTF-8. The
   output follows the lowest edition of ISO 10303-21 among the inputs, so that every program that reads them reads it;
   below edition 3, raw characters in strings are written as `\X2\…\X0\`. On request the output gets the latest
@@ -78,7 +80,7 @@ What IFC Three-Way Merge adds to the method:
 - **Two versions with one behaviour**: a dependency-free JavaScript library for browsers and Web Workers, and a Python
   package with a command line that works as a git merge driver. A cross-check runs both on the corpus and on random
   cases and requires the same bytes, conflicts and errors.
-- **A written contract and a corpus**: the rules in `docs/rules.md` and 60 cases with expected results, most of them
+- **A written contract and a corpus**: the rules in `docs/rules.md` and 62 cases with expected results, most of them
   with ifcmerge's own result next to ours.
 - **A conflict report for a program to show and resolve**: attribute names from the schema, who deleted what, the
   records a kept change would duplicate a GlobalId with, resolved conflicts listed apart, and an optional partial
@@ -115,7 +117,7 @@ compare.
 | `docs/rules.md` | the merge rules, complete enough to implement from; section 12 has the decisions taken from ifcmerge's reference results, section 13 the interfaces |
 | `src/ifc3way.js` | the JavaScript version: a classic script (no modules, no DOM) for browsers, Web Workers and Node's `vm`; one global `Ifc3Way` with `parse`, `createParser`, `merge` and `serialize` |
 | `python/` | the Python version: the package `ifc3way` (Python 3.10 or later, standard library only) with `parse`, `create_parser`, `merge` and `serialize`, and a command line |
-| `corpus/` | 60 cases with `base.ifc`, `ours.ifc`, `theirs.ifc`, `case.json`, the expected result (`expected.ifc`, or `partial.ifc` for the partial output of a case that fails) and ifcmerge's reference result; see `corpus/README.md` |
+| `corpus/` | 62 cases with `base.ifc`, `ours.ifc`, `theirs.ifc`, `case.json`, the expected result (`expected.ifc`, or `partial.ifc` for the partial output of a case that fails) and ifcmerge's reference result; see `corpus/README.md` |
 | `bin/ifc3way.js` | the command line for Node, which loads `src/ifc3way.js` |
 | `test/` | the test runners, the cross-check of the two versions, the corpus generator and the timing scripts |
 | `CHANGELOG.md` | each release: whether `src/ifc3way.js` changed since the previous tag, its SHA-256 and what changed for a caller |

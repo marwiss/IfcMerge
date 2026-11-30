@@ -1,0 +1,44 @@
+{
+  "name": "61-align-reused-id",
+  "description": "An edit in place that gives a deleted id out again, as a writer that numbers from the largest id does: ours takes the property value #74 out of the space's property set and adds a property set for wall 2 with a new value, which it writes at the freed id #74; theirs changes base's #74. Merged as it is, #74 reads as one record changed on both sides (rules 3). Aligned first (rules 14), ours' #74 is named by no paired record, so it stays unpaired and moves to #79 with the new property set and relationship (#80, #81): the merge then sees base's #74 deleted by ours and changed by theirs, a conflict that says what happened. A guard (rules 4.4) prevents the reuse in the first place.",
+  "expected": "conflict",
+  "conflicts": [
+    {
+      "kind": "delete-modify",
+      "section": "data",
+      "id": 74,
+      "entity": "IFCPROPERTYSINGLEVALUE",
+      "attribute": null,
+      "attributeName": null,
+      "ref": null,
+      "base": "IFCPROPERTYSINGLEVALUE('Reference',$,IFCIDENTIFIER('S1'),$)",
+      "ours": null,
+      "theirs": "IFCPROPERTYSINGLEVALUE('Reference',$,IFCIDENTIFIER('S2'),$)",
+      "deletedBy": "ours",
+      "duplicateIfKept": null
+    }
+  ],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "The case aligns ours to base before the merge (rules 14), which ifcmerge does not do, so it cannot be run on this case as it is meant."
+  },
+  "align": "ours",
+  "alignStats": {
+    "pairs": {
+      "globalId": 17,
+      "references": 49,
+      "loose": 0
+    },
+    "unpaired": {
+      "base": 1,
+      "side": 3
+    },
+    "blocked": {
+      "base": 0,
+      "side": 0
+    },
+    "contradicted": 0,
+    "maxId": 81
+  }
+}

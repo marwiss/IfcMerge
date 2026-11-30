@@ -15,8 +15,9 @@ can be kept without comparing files. The same text goes into the notes of the ta
   (`with_map`) for the map of side ids to new ids, `asModel` (`as_model`) for a model to merge, and `onProgress`
   (`on_progress`). With `--align` the report has `align` with the side and those counts, and `--align-map FILE`
   writes the map.
-- The corpus has 60 cases (new: 56 to 60, a side aligned to base: written anew, a moved point, a duplicated GlobalId,
-  a shared direction written as two copies, and loose styled items).
+- The corpus has 62 cases (new: 56 to 62, a side aligned to base: written anew, a moved point, a duplicated GlobalId,
+  a shared direction written as two copies, loose styled items, and two edits in place, with an id given out again
+  and with swapped ids, `docs/rules.md` 14.6).
 
 ## 0.6.1 (2026-11-29)
 

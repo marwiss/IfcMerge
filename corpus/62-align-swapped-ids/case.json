@@ -1,0 +1,29 @@
+{
+  "name": "62-align-swapped-ids",
+  "description": "Case 44 with ours aligned first: ours swaps the ids of wall 1's and wall 2's points and placements, and theirs adds wall 4 on a placement at #30, wall 1's point in base. Merged as it is, wall 4 ends up at wall 2's point without a conflict (case 44). Aligned (rules 14), each placement of ours is paired with base's through its wall, and each point through its placement, so the swap is undone: ours is base again, and wall 4 stands at wall 1's point, as theirs meant.",
+  "expected": "merged",
+  "conflicts": [],
+  "renumbered": [],
+  "ifcmerge": {
+    "agrees": null,
+    "reason": "The case aligns ours to base before the merge (rules 14), which ifcmerge does not do, so it cannot be run on this case as it is meant."
+  },
+  "align": "ours",
+  "alignStats": {
+    "pairs": {
+      "globalId": 17,
+      "references": 50,
+      "loose": 0
+    },
+    "unpaired": {
+      "base": 0,
+      "side": 0
+    },
+    "blocked": {
+      "base": 0,
+      "side": 0
+    },
+    "contradicted": 0,
+    "maxId": 76
+  }
+}

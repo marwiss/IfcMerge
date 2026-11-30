@@ -1165,6 +1165,48 @@ add({
   }
 });
 
+add({
+  name: '61-align-reused-id',
+  align: 'ours',
+  alignStats: { pairs: { globalId: 17, references: 49, loose: 0 }, unpaired: { base: 1, side: 3 }, blocked: { base: 0, side: 0 }, contradicted: 0, maxId: 81 },
+  description: 'An edit in place that gives a deleted id out again, as a writer that numbers from the largest id does: ours takes the property value #74 out of the space\'s property set and adds a property set for wall 2 with a new value, which it writes at the freed id #74; theirs changes base\'s #74. Merged as it is, #74 reads as one record changed on both sides (rules 3). Aligned first (rules 14), ours\' #74 is named by no paired record, so it stays unpaired and moves to #79 with the new property set and relationship (#80, #81): the merge then sees base\'s #74 deleted by ours and changed by theirs, a conflict that says what happened. A guard (rules 4.4) prevents the reuse in the first place.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base);
+    setAttr(ours, 75, 4, '()');
+    ours.e.set(74, "IFCPROPERTYSINGLEVALUE('LoadBearing',$,IFCBOOLEAN(.T.),$)");
+    ours.e.set(77, `IFCPROPERTYSET('${guid(90)}',#5,'Pset_WallCommon',$,(#74))`);
+    ours.e.set(78, `IFCRELDEFINESBYPROPERTIES('${guid(91)}',#5,$,$,(#49),#77)`);
+    theirs.e.set(74, "IFCPROPERTYSINGLEVALUE('Reference',$,IFCIDENTIFIER('S2'),$)");
+    // Partial: base's #74 stays, with ours' other changes at their aligned ids (rules 9.3).
+    const part = clone(base);
+    setAttr(part, 75, 4, '()');
+    part.e.set(79, "IFCPROPERTYSINGLEVALUE('LoadBearing',$,IFCBOOLEAN(.T.),$)");
+    part.e.set(80, `IFCPROPERTYSET('${guid(90)}',#5,'Pset_WallCommon',$,(#79))`);
+    part.e.set(81, `IFCRELDEFINESBYPROPERTIES('${guid(91)}',#5,$,$,(#49),#80)`);
+    return { ours, theirs, partial: part,
+      conflicts: [conflict('delete-modify', 74, 'IFCPROPERTYSINGLEVALUE', null, base.e.get(74), null, theirs.e.get(74))] };
+  }
+});
+
+add({
+  name: '62-align-swapped-ids',
+  align: 'ours',
+  alignStats: { pairs: { globalId: 17, references: 50, loose: 0 }, unpaired: { base: 0, side: 0 }, blocked: { base: 0, side: 0 }, contradicted: 0, maxId: 76 },
+  description: 'Case 44 with ours aligned first: ours swaps the ids of wall 1\'s and wall 2\'s points and placements, and theirs adds wall 4 on a placement at #30, wall 1\'s point in base. Merged as it is, wall 4 ends up at wall 2\'s point without a conflict (case 44). Aligned (rules 14), each placement of ours is paired with base\'s through its wall, and each point through its placement, so the swap is undone: ours is base again, and wall 4 stands at wall 1\'s point, as theirs meant.',
+  build(base) {
+    const ours = clone(base), theirs = clone(base);
+    ours.e.set(30, base.e.get(40));
+    ours.e.set(40, base.e.get(30));
+    ours.e.set(31, 'IFCAXIS2PLACEMENT3D(#40,#12,#13)');
+    ours.e.set(41, 'IFCAXIS2PLACEMENT3D(#30,#12,#13)');
+    theirs.e.set(77, 'IFCAXIS2PLACEMENT3D(#30,#12,#13)');
+    theirs.e.set(78, 'IFCLOCALPLACEMENT(#24,#77)');
+    theirs.e.set(79, `IFCWALL('${guid(18)}',#5,'Wall 4',$,$,#78,#38,$,.STANDARD.)`);
+    setAttr(theirs, 60, 4, '(#39,#49,#59,#79)');
+    return { ours, theirs, expected: clone(theirs) };
+  }
+});
+
 // What ifcmerge does with each case, as its reference results show (corpus/README.md), and why we differ where we do.
 const IFCMERGE = {
   '09-renumber-references': 'ifcmerge also rewrites #77 inside a string (\'Next to #77\' becomes \'Next to #86\'). Strings are data and are never rewritten (rules 4.3).',
@@ -1199,7 +1241,8 @@ const NO_REFERENCE = {
   '27-renumber-theirs': 'ifcmerge is run in its default priority, which renumbers ours; this case needs the other one.',
   ...Object.fromEntries(['53-edition-latest', '54-strings-escapedutf8', '55-strings-rawutf8'].map((n) =>
     [n, 'ifcmerge has no choice of the edition or of the form of strings, so it cannot be run on this case as it is meant.'])),
-  ...Object.fromEntries(['56-align-written-anew', '57-align-moved-point', '58-align-duplicate-globalid', '59-align-blocked', '60-align-loose'].map((n) =>
+  ...Object.fromEntries(['56-align-written-anew', '57-align-moved-point', '58-align-duplicate-globalid', '59-align-blocked', '60-align-loose',
+    '61-align-reused-id', '62-align-swapped-ids'].map((n) =>
     [n, 'The case aligns ours to base before the merge (rules 14), which ifcmerge does not do, so it cannot be run on this case as it is meant.']))
 };
 

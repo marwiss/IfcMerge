@@ -173,7 +173,8 @@ side) or **added** (on the side, not in base).
 
 This relies on what the whitepaper calls a native IFC application: it keeps the ids of the instances it read, writes
 changes in place, and never gives a new instance the id of a deleted one. Files that were renumbered or re-exported
-cannot be merged with these rules as they are; 14 can align such a side to base first.
+cannot be merged with these rules as they are; 14 can align such a side to base first, and it can also check a side
+that is an edit in place (14.6).
 
 Where an application breaks this, the merge cannot always tell, and two things read as edits:
 
@@ -756,6 +757,17 @@ side does not have is left as it is. No new id may pass the largest id of 2.5 (4
 The output is the side's header and `DATA` parameters, then the records in ascending order of their new ids, in the
 form of 10.1 with the side's line breaks, in UTF-8; a side given as bytes gives bytes. Strings are written as they
 stand (2.6). The result is the same for the same two files and options, on every platform.
+
+### 14.6 Aligning an edit in place
+
+Alignment also works on a side that is an edit in place, and there it shows what matching by id cannot (3): ids
+swapped between records without a GlobalId go back where they belong, since each record pairs through the record that
+refers to it (corpus case 62, case 44 aligned), and a deleted id that the side gave out again to a new record leaves
+that record unpaired, so that the merge sees a deletion and an addition (corpus case 61). The price is that every
+record without a GlobalId whose own text the side changed, such as a moved point, also becomes a deletion and an
+addition, and the records that refer to it change in their references: where the other side changed one of them too,
+the merge reports a conflict that matching by id would have merged. Guards (4.4) keep a writer from giving ids out
+again and cost nothing in the merge; alignment is for a file without them, or for a side that must be checked.
 
 ## Appendix A. Alphabets for scoring encodings
 
