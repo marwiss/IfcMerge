@@ -175,7 +175,9 @@ The package is pure Python and needs nothing else, also in Pyodide. Optional spe
 three times as fast (a 176 MB model merges in 7 to 9 s instead of 16 to 19 s); `ifc3way` uses them when the same
 version is installed and gives the same results without them. Wheels for Linux, Windows and macOS are attached to each
 release from 0.8.0 (`pip install ifc_three_way_merge_speedups-<version>-...whl`), or build them with `pip install
-./speedups` (needs Rust). The environment variable `IFC3WAY_PURE` turns them off.
+./speedups` (needs Rust; the toolchain is pinned in `speedups/rust-toolchain.toml`). The release lists the wheels'
+SHA-256 sums in `SHA256SUMS-speedups.txt`. The environment variable `IFC3WAY_PURE` turns them off; on input they do
+not read as canonical statements, Python reads it as before.
 
 ## Using IFC Three-Way Merge with git
 

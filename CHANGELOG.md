@@ -13,8 +13,15 @@ can be kept without comparing files. The same text goes into the notes of the ta
   section of a file in one pass in Rust; without them, with another version, or with the environment variable
   `IFC3WAY_PURE` set, it is Python as before, with the same results. On a 176 MB model the reading takes 3 to 4 s
   instead of 11 to 13 s, a merge 7 to 9 s instead of 16 to 19 s, and less memory. Wheels for Linux (x86_64,
-  aarch64), Windows and macOS are attached to the release; `ifc3way` itself stays pure Python and runs everywhere,
-  also in Pyodide.
+  aarch64), Windows and macOS are attached to the release with their SHA-256 sums (`SHA256SUMS-speedups.txt`);
+  `ifc3way` itself stays pure Python and runs everywhere, also in Pyodide.
+- The speedups are Rust edition 2021, built with the toolchain pinned in `speedups/rust-toolchain.toml` (1.100.1) and
+  PyO3 0.27 (stable ABI, Python 3.10 or later) by maturin in GitHub Actions. `pip install ./speedups` rebuilds them
+  from the tagged source with the same toolchain and gives the same behaviour; the wheel files are not promised to be
+  byte-identical, since build tools write paths and times into them.
+- On input that is not canonical statements, the speedups return nothing and Python reads the section as before,
+  with the same `ParseError` for input that does not read; the Rust code has no `unsafe`, and a panic would reach
+  Python as an exception, never abort the process.
 
 ## 0.7.1 (2026-11-30)
 

@@ -1,0 +1,4 @@
+# The toolchain that builds the wheels of a release, so that a rebuild from the tagged source uses the same one.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"

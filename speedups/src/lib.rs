@@ -1,8 +1,9 @@
 //! Optional speedups for ifc3way, the Python version of IFC Three-Way Merge: the statements of a DATA section read in
 //! one pass, exactly as the fast path in python/ifc3way/core.py (`_fast_data`) reads them with a regular expression.
 //! When anything in the section is not a canonical statement or whitespace, it returns None, and Python reads the
-//! section statement by statement, as it does without this module. Written from docs/rules.md 2; no code was taken
-//! from ifcmerge.
+//! section statement by statement, as it does without this module, raising the same ParseError for input that does
+//! not read. The code has no `unsafe` and only bounded indexing; a panic would reach Python as an exception
+//! (PanicException), never abort the process. Written from docs/rules.md 2; no code was taken from ifcmerge.
 
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyList};

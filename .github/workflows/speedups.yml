@@ -60,7 +60,10 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Attach the wheels to the release
+      - name: Attach the wheels and their SHA-256 sums to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${GITHUB_REF_NAME}" dist/*.whl --repo "${GITHUB_REPOSITORY}" --clobber
+        run: |
+          cd dist
+          sha256sum *.whl > SHA256SUMS-speedups.txt
+          gh release upload "${GITHUB_REF_NAME}" *.whl SHA256SUMS-speedups.txt --repo "${GITHUB_REPOSITORY}" --clobber
