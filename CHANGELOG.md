@@ -5,9 +5,9 @@ and what changed for a caller (new fields in the result, changed rules, fixes). 
 version, the corpus, the tests or the documentation says that the script is unchanged, so that a copy of the script
 can be kept without comparing files. The same text goes into the notes of the tag's release.
 
-## Unreleased
+## 0.7.0 (2026-11-30)
 
-- `src/ifc3way.js`: changed since 0.6.1.
+- `src/ifc3way.js`: SHA-256 `b7ba2d54159910562b38bdf041c4e6fd400f5b92876e917bd5e2e423bed833d6`. Changed since 0.6.1.
 - New: `align(base, side, options)` in both versions and `--align ours|theirs` on both command lines (`docs/rules.md`
   14): a side that was exported anew with other ids is aligned to base, with every record that can be shown to be a
   base instance moved to its id, so that it merges as an edit in place. `stats` counts the pairs by GlobalId, through
