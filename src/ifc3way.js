@@ -3639,9 +3639,8 @@
     const gB = guardsOf(B.store), gS = guardsOf(Sd.store);
     const SB = hideGuards(B.store, gB), SS = hideGuards(Sd.store, gS);
     const nB = SB.count, nS = SS.count;
-    const recsB = new Array(nB), recsS = new Array(nS);
-    for (let i = 0; i < nB; i++) recsB[i] = hidden(SB, i) ? null : recAt(SB, i);
-    for (let i = 0; i < nS; i++) recsS[i] = hidden(SS, i) ? null : recAt(SS, i);
+    // Records are sliced from the source when needed, not held: millions of held strings slow every collection.
+    const recB = (i) => (hidden(SB, i) ? null : recAt(SB, i)), recS = (i) => (hidden(SS, i) ? null : recAt(SS, i));
     const at = (S, id) => { const i = indexOf(S, id); return i < 0 || hidden(S, i) ? -1 : i; };
     const pairB = new Int32Array(nB).fill(-1), pairS = new Int32Array(nS).fill(-1);
     const blockedB = new Uint8Array(nB), blockedS = new Uint8Array(nS);
@@ -3651,16 +3650,17 @@
     const block = (blocked, i, key) => { if (blocked[i] === 0) { blocked[i] = 1; stats.blocked[key]++; } };
 
     // 14.1 Rooted pairs: a GlobalId that begins exactly one record in each file.
-    const gids = (recs) => {
+    const gids = (n, rec) => {
       const m = new Map();
-      for (let i = 0; i < recs.length; i++) {
-        if (recs[i] === null) continue;
-        const g = gidOf(recs[i]);
+      for (let i = 0; i < n; i++) {
+        const r = rec(i);
+        if (r === null) continue;
+        const g = gidOf(r);
         if (g !== null) m.set(g, m.has(g) ? -1 : i);
       }
       return m;
     };
-    const byGidB = gids(recsB), byGidS = gids(recsS);
+    const byGidB = gids(nB, recB), byGidS = gids(nS, recS);
     let front = [];
     for (const [g, b] of byGidB) {
       const s = byGidS.get(g);
@@ -3694,7 +3694,7 @@
           // A pair found through references has equal masked texts, and its references are kept from that test.
           const known = known_[k >> 1];
           if (known !== undefined) { proposeRefs(known[0], known[1]); continue; }
-          const xb = recsB[pairs[k]], ys = recsS[pairs[k + 1]];
+          const xb = recB(pairs[k]), ys = recS(pairs[k + 1]);
           const n = maskedEqual(xb, ys, ra, rb);
           if (n > 0) { proposeRefs(ra, rb); continue; }
           if (n === 0) continue;
@@ -3712,7 +3712,7 @@
           if (propS[y] !== x + 1) continue;  // y is named with two partners: blocked below
           if (pairB[x] >= 0 || pairS[y] >= 0) { stats.contradicted++; continue; }
           if (blockedB[x] || blockedS[y]) continue;
-          const xb = recsB[x], ys = recsS[y];
+          const xb = recB(x), ys = recS(y);
           if (gidOf(xb) !== null || gidOf(ys) !== null) continue;
           // Equal masked texts have the same type names, and so the same class.
           const n = maskedEqual(xb, ys, ra, rb);
@@ -3731,24 +3731,35 @@
     progress(0.5);
 
     // 14.3 Loose records: nothing in their own file refers to them; paired by a key that is unique in both files.
-    const referenced = (S, recs) => {
-      const r = new Uint8Array(recs.length);
-      for (let i = 0; i < recs.length; i++) {
-        if (recs[i] !== null) forEachRef(recs[i], (id) => { const k = at(S, id); if (k >= 0 && k !== i) r[k] = 1; });
+    const referenced = (S, n, rec) => {
+      const r = new Uint8Array(n);
+      for (let i = 0; i < n; i++) {
+        const x = rec(i);
+        if (x === null || x.indexOf('#') < 0) continue;
+        const len = x.length;
+        for (let j = 0; j < len; j++) {
+          const c = x.charCodeAt(j);
+          if (c === QUOTE) { const e = stringEnd(x, j, len + 1); if (e < 0) break; j = e; continue; }
+          if (c !== HASH) continue;
+          let id = 0, e = j + 1;
+          for (; e < len; e++) { const d = x.charCodeAt(e); if (d < 48 || d > 57) break; id = id * 10 + d - 48; }
+          if (e > j + 1) { const k = at(S, id); if (k >= 0 && k !== i) r[k] = 1; }
+          j = e - 1;
+        }
       }
       return r;
     };
-    const refB = referenced(SB, recsB), refS = referenced(SS, recsS);
+    const refB = referenced(SB, nB, recB), refS = referenced(SS, nS, recS);
     for (;;) {
       const keysB = new Map(), keysS = new Map();
       for (let x = 0; x < nB; x++) {
-        const rec = recsB[x];
+        const rec = recB(x);
         if (rec === null || refB[x] || pairB[x] >= 0 || blockedB[x] || gidOf(rec) !== null) continue;
         const key = mapRefs(rec, (id) => { const k = at(SB, id); return k >= 0 && pairB[k] >= 0 ? id : '?'; });
         keysB.set(key, keysB.has(key) ? -1 : x);
       }
       for (let y = 0; y < nS; y++) {
-        const rec = recsS[y];
+        const rec = recS(y);
         if (rec === null || refS[y] || pairS[y] >= 0 || blockedS[y] || gidOf(rec) !== null) continue;
         const key = mapRefs(rec, (id) => { const k = at(SS, id); return k >= 0 && pairS[k] >= 0 ? SB.ids[pairS[k]] : '?'; });
         keysS.set(key, keysS.has(key) ? -1 : y);
@@ -3774,8 +3785,8 @@
     let next = M;
     inOrder(SS, (y) => { newId[y] = pairS[y] >= 0 ? SB.ids[pairS[y]] : ++next; });
     if (next > MAX_ID) throw idRangeError('New ids would have more than 15 digits');
-    for (let y = 0; y < nS; y++) if (recsS[y] !== null && pairS[y] < 0) stats.unpaired.side++;
-    for (let x = 0; x < nB; x++) if (recsB[x] !== null && pairB[x] < 0) stats.unpaired.base++;
+    for (let y = 0; y < nS; y++) if (!hidden(SS, y) && pairS[y] < 0) stats.unpaired.side++;
+    for (let x = 0; x < nB; x++) if (!hidden(SB, x) && pairB[x] < 0) stats.unpaired.base++;
     stats.maxId = next;
 
     const eol = Sd.eol || SS.eol || '\n', w = createWriter(eol);
@@ -3787,7 +3798,7 @@
     let written = 0;
     const step = Math.max(1, Math.floor(nS / 100));
     const write = (y) => {
-      w.entity(newId[y], mapRefs(recsS[y], (id) => { const k = at(SS, id); return k < 0 ? undefined : newId[k]; }));
+      w.entity(newId[y], mapRefs(recS(y), (id) => { const k = at(SS, id); return k < 0 ? undefined : newId[k]; }));
       if (++written % step === 0) progress(0.7 + 0.25 * written / nS);
     };
     inOrder(SB, (x) => { if (pairB[x] >= 0) write(pairB[x]); });

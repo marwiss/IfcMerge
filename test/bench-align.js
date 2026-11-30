@@ -5,6 +5,7 @@
 //
 //   node --max-old-space-size=12000 test/bench-align.js <model.ifc> [--edits] [--seed 1] [--side side.ifc]
 //     --side   write the permuted side to that file, for test/bench-align.py, and stop
+//     --lib    the script to time (default src/ifc3way.js)
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -19,8 +20,8 @@ if (!model || !fs.existsSync(model)) {
   console.error('usage: node test/bench-align.js <model.ifc> [--edits] [--seed n] [--side file]');
   process.exit(2);
 }
-const ctx = vm.createContext({ performance, TextDecoder });
-vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'ifc3way.js'), 'utf8'), ctx);
+const ctx = vm.createContext({ performance, TextDecoder, TextEncoder });
+vm.runInContext(fs.readFileSync(opt('lib', path.join(__dirname, '..', 'src', 'ifc3way.js')), 'utf8'), ctx);
 const M = ctx.Ifc3Way;
 
 function prng(seed) {
@@ -60,12 +61,13 @@ if (opt('side')) { fs.writeFileSync(opt('side'), sideText); console.log('wrote '
 
 const sideBytes = Buffer.from(sideText, 'utf8'), baseBytes = Buffer.from(text, 'utf8');
 const before = process.memoryUsage().rss;
-const t0 = performance.now();
-const a = M.align(baseBytes, sideBytes);
-const t1 = performance.now();
+const t0 = performance.now(), c0 = process.cpuUsage();
+const marks = [];
+const a = M.align(baseBytes, sideBytes, { onProgress: (s) => { if (s === 0.1 || s === 0.5 || s === 0.7 || s === 1) marks.push([s, Math.round(performance.now() - t0)]); } });
+const t1 = performance.now(), c1 = process.cpuUsage(c0);
 const m = M.merge(baseBytes, a.text, baseBytes, { partial: true });
 const t2 = performance.now();
 const sha = crypto.createHash('sha256').update(a.text).digest('hex').slice(0, 16);
-console.log(JSON.stringify({ entities: ids.length, edits, stats: a.stats, alignMs: Math.round(t1 - t0), mergeMs: Math.round(t2 - t1),
+console.log(JSON.stringify({ entities: ids.length, edits, stats: a.stats, alignMs: Math.round(t1 - t0), cpuMs: Math.round((c1.user + c1.system) / 1000), phases: marks, mergeMs: Math.round(t2 - t1),
   merge: { ok: m.ok, conflicts: m.conflicts.length }, sameAsBase: edits ? undefined : Buffer.from(m.text).toString('utf8') === M.serialize(base),
   aligned: sha, rssBeforeMb: mb(before), peakMb: mb(process.resourceUsage().maxRSS * 1024) }));
